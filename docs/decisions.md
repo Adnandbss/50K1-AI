@@ -485,11 +485,21 @@ faster. Corrected in the prompt.
 
 **The first check failed on false alarms.** Opus 5.5 on the 32 train cases: 9 small faults of the 14 answered were named
 first (2 of 9 on the dev cases of the same kind, before the change), so the agent no longer stops at a small total.
-But it blamed a fault on 3 quiet cases of 16, one more than allowed. Two are the same mistake: during a cold spell the
-load rose an hour earlier in the morning, and the agent called it a changed schedule. The third is a no-fault case
-where the building really does sit about 20 % above expectation in working hours for its last weeks; the label rules let
-it through because the total stays within 5 %. That is a limit of the labels, but the rule was written before the
-run and the case counts.
+But it blamed a fault on 3 quiet cases of 16, one more than allowed. The rule was written before the run, so the check has
+failed.
+
+**But the three false alarms describe changes that are real.** Two are the same building over the same weeks (6432, October
+2019): its working days start at 6:00 instead of 7:00, against the weeks before and against the same weeks of 2018.
+Nobody injected it, so the label says weather. In the third, working hours really sit about 20 % above expectation
+for the last weeks. Addendum 6 checks the size of a building's own drift, in all and within busy and idle hours; an
+hour's shift, or a rise in some hours made up by a fall in others, passes it. On the unmodified data the working hours
+moved by an hour or more, against both last year and the weeks before, in 20 of the 87 quiet train and dev windows
+(and in 62 of the 259 others).
+
+So the one revision of the prompt was not written: what it would have to teach is to ignore a real change, which would
+make the agent worse for an energy manager. An explanation was tried first and is wrong: that cold mornings bring an
+earlier start. In 2018 the start moved earlier on the coldest days in 1 train building of 14 (the morning rise was
+larger in all 14). What to do about the labels is the owner's decision.
 
 2.76 USD for the 30 answered cases (0.092 each: the agent now looks further, with 11 tool calls against 8). The account's
 credit ran out during the run. The call it cut was booked at its worst case, 2.69 USD, as the meter does when it cannot
