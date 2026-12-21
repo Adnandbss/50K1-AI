@@ -40,14 +40,18 @@ The loop is written by hand on the Messages API rather than with the SDK's tool 
 is visible in one function (`investigate` in `loop.py`). Each turn:
 
 1. **Reserve the cost.** Before the call, `CostMeter.reserve` books the worst case: every input token priced as a
-   one-hour cache write, plus `max_tokens` of output, plus a rerun on the dearest fallback model. If spent + open
-   reservations + this one would pass 100 USD, the call is refused. The ledger is a file with a lock, shared by every
+   one-hour cache write, plus `max_tokens` of output, plus a rerun on each fallback model (the API tries them in
+   order). If spent + open reservations + this one would pass 100 USD, the call is refused. The ledger is a file with a lock, shared by every
    process, so parallel runs cannot overspend together.
 2. **Call the model, streaming.** `client.beta.messages.stream(...)` with the SDK assembling the final message.
    Streaming avoids HTTP timeouts on long thinking turns.
-3. **Settle the cost** at the real price, from the usage the API reports, per attempt and per model.
-4. **Append the reply unchanged.** The whole reply, thinking blocks included, goes back into the history. Nothing
-   earlier is ever edited.
+3. **Settle the cost** at the real price, from the usage the API reports, per attempt and per model. An error status
+   before any output (an overload, after the SDK's retries) bills nothing and releases the reservation; any other
+   failure counts the whole reservation as spent, so the meter can overstate spending but not understate it.
+4. **Append the reply.** The reply goes back into the history as it came, thinking blocks included, with one
+   exception the API requires: after a fallback in the middle of a reply, the declined model's thinking and tool
+   calls before the `fallback` block are left out (the block itself stays, and only the tool calls after it run).
+   Nothing earlier in the history is ever edited.
 5. **Run the tool calls,** all of them, and send every result back in one user message.
 
 The request, every turn:
@@ -91,19 +95,31 @@ and why, and what to check on site.
 Before the report is accepted, `report.check` verifies, in code:
 
 - **Evidence.** Each item names a ref that exists, a field of that result (`gap_share`, `largest[0].hour`), and the
-  value found there, at the precision written.
-- **Numbers.** Every number in the report's text is found somewhere in this investigation's results: as written,
-  rounded, without its sign, or a share written as a percentage. Dates, times and years are not counted. This is
-  rule R2 of the criteria: 100 % of the numbers in a delivered answer must be traced.
+  value found there, copied exactly. An error message is not evidence for a cause.
+- **Numbers.** Every number in the report's text is found in the results the report cites as evidence, or in the
+  request (the site's id): as written, rounded or without its sign; a percentage only as a share, a change or a
+  ratio times 100. Dates (2019-03-04, 04.03.2019, 4 March), times, a year written after a word that says it is one
+  ("in 2019"), result refs and two units (CO2, m2) are not counted; every other run of digits is, glued to a letter
+  or not. This is rule R2 of the criteria: 100 % of the numbers in a delivered answer must be traced.
 - **Coherence.** One to five distinct causes, confidences between 0 and 1, highest first, adding up to at most 1; the
   first cause cites evidence; dates parse and end does not come before start; a refusal says why.
 
 If anything fails, the model gets the list of problems as an error result and one chance to fix them. A report that
 fails twice is not delivered: the case counts as an abstention, and its numbers still count in the evidence metric.
 
-What the guardrail cannot catch: a number written in words, or a true number used to argue a wrong point. In a long
-result many values sit close together, so a number written with little precision is easy to match by chance; the
-evidence list, which ties a value to one field of one result, is the stronger check.
+What the guardrail cannot catch: a number written in words, or a true number used to argue a wrong point. And a
+number written with little precision can match a value of a cited result by chance. `tools/measure_tracing.py`
+measures how often, on 20 dev cases, with invented numbers:
+
+| Results cited | Whole percentages 1-99 | Integers 1-500 | One-decimal values 0.1-50.0 |
+|---|---|---|---|
+| compare_period | 3 % | 1 % | 1 % |
+| compare_period and gap_by_hour | 5 % | 4 % | 11 % |
+| all ten data tools | 15 % | 15 % | 22 % |
+
+The first version traced numbers against every result and read any value as a possible percentage; the review
+found that more than half of invented percentages passed. The evidence list, which ties a value to one field of one
+result, remains the stronger check.
 
 ## 6. The other model candidates
 

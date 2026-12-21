@@ -29,8 +29,9 @@ compare the agent with strong baselines that use no language model, publish what
    gradient boosting on the tools' measures (C2), a model reading only the documents (C0), and a classifier fusing
    both (C2T). Floors on false causes, hijacking, traps and evidence apply whatever the score.
 3. **Evidence or nothing.** The agent works through twelve typed analysis tools and must submit a structured
-   report; a guardrail in code rejects any report whose numbers or cited evidence cannot be found in its own tool
-   results (`docs/agent_walkthrough.md`).
+   report; a guardrail in code rejects a report whose evidence does not copy its tool results, or whose numbers are
+   not found in the results it cites. A low-precision number can still match by chance; that rate is measured and
+   published (`docs/agent_walkthrough.md`).
 4. **Published whatever the outcome**, with building-cluster confidence intervals.
 
 ## What is established today
@@ -82,7 +83,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-134 tests, ruff and pyright (with pandas-stubs) on every push.
+146 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 

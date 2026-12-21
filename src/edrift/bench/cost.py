@@ -14,7 +14,8 @@ fallback models' cache reads), the full input price is charged. A model without 
 
 Server-side fallbacks: when a model declines a request for policy reasons, the API can rerun it on another model in
 the same call, billed at that model's prices. A call that may fall back reserves its worst case on both models, and
-settles each attempt the API reports (`usage.iterations`) at its own model's prices.
+settles each attempt the API reports (`usage.iterations`) at its own model's prices. The API tries the fallbacks in
+order, so the reservation covers a rerun on each of them.
 """
 
 from __future__ import annotations
@@ -137,13 +138,13 @@ class CostMeter:
         self, model: str, max_input_tokens: int, max_output_tokens: int, label: str, fallbacks: Sequence[str] = ()
     ) -> Reservation:
         """Reserve the worst case of a call before making it; raise if it could pass the cap. With fallbacks, the
-        worst case is the call on `model` plus a rerun on the dearest fallback model."""
+        API tries them in order until one accepts, so the worst case is the call on `model` plus one rerun on each."""
 
         def worst_on(name: str) -> float:
             p = price_of(name)
             return (max_input_tokens * p.input * CACHE_WRITE_1H + max_output_tokens * p.output) / 1e6
 
-        worst = worst_on(model) + max((worst_on(f) for f in fallbacks), default=0.0)
+        worst = worst_on(model) + sum(worst_on(f) for f in fallbacks)
         with self._locked():
             spent, reserved = self._totals()
             if spent + reserved + worst > self.cap:

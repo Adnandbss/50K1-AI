@@ -41,7 +41,7 @@ from edrift.agent import prompts
 from edrift.agent.report import SUBMIT, Check, check
 from edrift.agent.trace import Trace, dump
 from edrift.analysis.workspace import ToolError
-from edrift.bench.cost import CostMeter, Usage
+from edrift.bench.cost import CostMeter, Usage, price_of
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 FALLBACKS: dict[str, tuple[str, ...]] = {
@@ -86,10 +86,13 @@ class Outcome:
     """the model that produced each response (a fallback shows here)"""
 
 
-def attempts(message: Any, requested: str) -> list[tuple[str, Usage]]:
-    """Each billed attempt of a call with its model: several when the API fell back to another model."""
+def attempts(message: Any, requested: str, fallbacks: Sequence[str] = ()) -> list[tuple[str, Usage]]:
+    """Each billed attempt of a call with its model: several when the API fell back to another model. An attempt
+    that does not name its model is priced at the requested model when it is the only one, and at the dearest model
+    the call could have run on otherwise, so the cost is never understated."""
     usage = message.usage
     rows = [i for i in (getattr(usage, "iterations", None) or []) if hasattr(i, "input_tokens")] or [usage]
+    dearest = max((requested, *fallbacks), key=lambda m: price_of(m).output)
     out = []
     for row in rows:
         created = getattr(row, "cache_creation", None)
@@ -97,7 +100,7 @@ def attempts(message: Any, requested: str) -> list[tuple[str, Usage]]:
         hour = created.ephemeral_1h_input_tokens if created else 0
         out.append(
             (
-                getattr(row, "model", None) or requested,
+                getattr(row, "model", None) or (requested if len(rows) == 1 else dearest),
                 Usage(
                     input_tokens=row.input_tokens or 0,
                     output_tokens=row.output_tokens or 0,
@@ -179,17 +182,28 @@ class Session:
             self.cfg.model, estimate, self.cfg.max_tokens, f"{self.label} turn {turn}", self.fallbacks
         )
         started = time.monotonic()
+        received = False
         try:
             with self.client.beta.messages.stream(**params) as stream:
+                for _ in stream:
+                    received = True
                 message = stream.get_final_message()
+            parts = attempts(message, self.cfg.model, self.fallbacks)
         except NOT_BILLED as e:
             self.meter.release(reservation, f"{type(e).__name__}")
+            raise
+        except anthropic.APIStatusError as e:
+            # an error status before any output (an overload, a server error, after the SDK's retries) bills
+            # nothing; one in the middle of a stream may have, so its worst case counts
+            if received:
+                self.meter.settle_unknown(reservation, f"{self.label} turn {turn}: {type(e).__name__} mid-stream")
+            else:
+                self.meter.release(reservation, f"{type(e).__name__} {e.status_code} before any output")
             raise
         except BaseException as e:
             self.meter.settle_unknown(reservation, f"{self.label} turn {turn}: {type(e).__name__}")
             raise
         seconds = time.monotonic() - started
-        parts = attempts(message, self.cfg.model)
         usd = self.meter.settle_parts(reservation, parts, f"{self.label} turn {turn}")
         self.usd += usd
         self.models.append(str(message.model))
@@ -254,7 +268,7 @@ def investigate(
                     replies.append({"type": "tool_result", "tool_use_id": block.id, "is_error": True,
                                     "content": prompts.ALONE})  # fmt: skip
                     continue
-                last_check = check(block.input, results, tz)
+                last_check = check(block.input, results, tz, request)
                 trace.write("guardrail", turn=turn, ok=last_check.ok, problems=last_check.problems,
                             cited=last_check.cited, traced=last_check.traced)  # fmt: skip
                 if last_check.ok:

@@ -220,21 +220,35 @@ tool runner would have hidden the turn structure the guardrail and the cost mete
 
 **The report is a tool call, checked in code.** Opus 5.5 refuses forced tool choice, so the prompt asks for
 `submit_report` and the loop reminds the model once if a turn ends without it. The guardrail (`edrift.agent.report`)
-enforces criteria R2 before an answer is delivered: evidence must name an existing result, field and value; every
-number in the text must be found in the investigation's results (rounded, unsigned, or a share as a percentage);
-dates, times and years are not counted. One repair turn, then an abstention. Its known blind spots (numbers in words,
-chance matches of low-precision numbers in long results) are written down in the walkthrough.
+enforces criteria R2 before an answer is delivered. One repair turn, then an abstention.
 
-**The history is append-only.** Replies go back unchanged, results are appended, reminders are new messages; nothing
-is edited or removed. This keeps the prompt cache warm and the model's earlier thinking valid (Opus 5.5 binds a
+**The first guardrail was too loose, and the review proved it.** It skipped every integer from 1900 to 2100 as a year
+("1950 kWh" passed), missed numbers with a leading dot or glued to a letter, accepted evidence `0` for any value
+between -0.5 and 0.5, and traced numbers against every result, reading any value as a possible percentage: on real
+dev results, 54 of 99 invented percentages passed. It also rejected correct reports (the site's id, a date written
+04.03.2019). Now: a year is skipped only after a word that says it is one; every other run of digits counts;
+evidence copies its value exactly; numbers are traced against the results the report cites and the request only; a
+percentage matches only a share, a change or a ratio. The chance rate is measured (`tools/measure_tracing.py`): with
+two typical results cited, 5 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
+a test that must fail.
+
+**Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
+agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report
+(on delivered ones it is 100 % by construction), with the guardrail's chance rate.
+
+**The history is append-only.** Replies go back as they came (except, after a fallback in the middle of a reply,
+the declined model's thinking and tool calls before the switch, which the API requires to be left out), results are
+appended, reminders are new messages; nothing already sent is edited or removed. This keeps the prompt cache warm and the model's earlier thinking valid (Opus 5.5 binds a
 thinking block to the exact history before it); the block-binding setting is "error", so an accidental edit fails
 loudly. A test checks that each request starts with the whole previous one.
 
 **Cost when a model falls back.** With server-side fallbacks, a declined turn is rerun on another model in the same
-call, at that model's prices. The meter now reserves the worst case on both models and settles each attempt the API
-reports at its own price; the fallback models' prices were added, with cache reads charged at the full input price
-since their cache-read price is not listed. A call that fails after it may have been billed now counts its whole
-reservation as spent, so the meter can overstate spending but not understate it.
+call, at that model's prices, and the API tries the fallbacks in order. The meter reserves the worst case on the
+requested model plus one rerun on each fallback (the first version reserved only one rerun, which a two-hop fallback
+could overrun), and settles each attempt the API reports at its own price; an attempt that does not name its model is
+priced at the dearest one possible. The fallback models' prices were added, with cache reads charged at the full
+input price since their cache-read price is not listed. An error status before any output (an overload) releases
+the reservation; any other failure counts it as spent, so the meter can overstate spending but not understate it.
 
 **Left out, on purpose.** Eager input streaming (it turns off the server's validation of tool inputs, which are a
 few dates here); message threads (short, cached conversations gain little).

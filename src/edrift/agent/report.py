@@ -5,14 +5,17 @@ rejected and counts as an abstention):
 
 - every piece of evidence names a result that exists (`ref`), a field of it (`field`, e.g. `gap_share` or
   `largest[0].hour`) and that field's value;
-- every number written in the report's text is found in this investigation's results, as written, rounded, without
-  its sign, or as a percentage of a share. Dates, times and years are not counted as numbers;
+- evidence copies the value exactly, and never cites an error message as evidence for a cause;
+- every number written in the report's text is found in the results the report cites as evidence (or in the
+  request), as written, rounded or without its sign; a percentage only as a share, a change or a ratio times 100.
+  Dates, times, a year written after a word that says it is one ("in 2019"), result refs and two units (CO2, m2)
+  are not counted as numbers;
 - a diagnosis ranks one to five distinct causes, most likely first, with confidences between 0 and 1 that add up to
   at most 1, and the first one cites evidence; dates parse and end does not come before start; a refusal says why.
 
-What it does not catch: a number written in words, or a true number used to argue a wrong point. In a long result
-many values sit close together, so a low-precision number is easy to match by chance; the evidence list, which ties
-a value to one field of one result, is the stronger check.
+What it does not catch: a number written in words, or a true number used to argue a wrong point. And a number
+written with little precision can match a value of a cited result by chance; `tools/measure_tracing.py` measures how
+often. The evidence list, which ties a value to one field of one result, is the stronger check.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -150,9 +153,19 @@ class Report(BaseModel):
 
 
 # --- numbers ----------------------------------------------------------------------------------------------------
-DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?|\b\d{1,2}:\d{2}\b")
-NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(\s?%|\s?percent\b)?")
-YEARS = range(1900, 2101)
+MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+NOT_DATA = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?"  # ISO dates and times
+    r"|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b"  # 04.03.2019, 4/3/19
+    r"|\b\d{1,2}:\d{2}\b"  # 07:00
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+{MONTH}(?:\s+\d{{4}})?"  # 11 February (2019)
+    rf"|\b{MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?"  # February 11(, 2019)
+    rf"|\b(?:in|since|until|before|after|during|through|year|winter|spring|summer|autumn|fall|{MONTH})\s+"
+    r"(?:19|20)\d{2}\b(?![.,]\d)(?!\s*(?:%|percent|k?wh|mwh|kw|hours?|h\b|days?))"  # a year, after a word that says so
+    r"|\b[rdm]\d{1,3}\b|\bCO2\b|\bm[23]\b",  # result refs (r3, d1, m10) and units
+    re.IGNORECASE,
+)
+NUMBER = re.compile(r"(?<![\d.,])(?:(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?|(\.\d+))(\s?%|\s?percent\b)?")
 
 
 @dataclass(frozen=True)
@@ -164,57 +177,70 @@ class Cited:
 
 
 def numbers_in(text: str) -> list[Cited]:
-    """The numbers a reader would take as figures: dates, times and years are left out."""
-    text = DATE_OR_TIME.sub(" ", text)
+    """The figures in a text. Left out: dates, times, a year written after a word that says it is one ("in 2019",
+    "February 2019"), result refs and two units (CO2, m2). Every other run of digits counts, glued to letters or not."""
+    text = NOT_DATA.sub(" ", text)
     out = []
     for m in NUMBER.finditer(text):
-        whole, fraction, percent = m.group(1), m.group(2) or "", m.group(3)
-        value = float(whole.replace(",", "") + fraction)
-        if not fraction and not percent and int(value) in YEARS:
-            continue
+        whole, fraction, bare, percent = m.group(1) or "0", m.group(2) or m.group(3) or "", m.group(3), m.group(4)
+        value = float(whole.replace(",", "") + fraction) if not bare else float("0" + bare)
         out.append(Cited(m.group(0).strip(), value, max(0, len(fraction) - 1), percent is not None))
     return out
 
 
-def leaves(obj: object) -> Iterator[object]:
+def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
+    """Every value with the name of the field holding it (list items keep their list's name)."""
     if isinstance(obj, Mapping):
-        for v in obj.values():
-            yield from leaves(v)
+        for k, v in obj.items():
+            yield from leaves(v, str(k))
     elif isinstance(obj, list | tuple):
         for v in obj:
-            yield from leaves(v)
+            yield from leaves(v, key)
     else:
-        yield obj
+        yield key, obj
 
 
-def corpus(results: Mapping[str, object]) -> list[float]:
-    """Every number in the results: numeric values, and figures inside text (a document, an error message)."""
-    out: list[float] = []
-    for leaf in leaves(list(results.values())):
+RELATIVE = re.compile(r"share|change|ratio|error")
+"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %)"""
+
+
+@dataclass(frozen=True)
+class Known:
+    value: float
+    relative: bool
+
+
+def corpus(results: Iterable[object], request: str = "") -> list[Known]:
+    """Every number in the given results: numeric values, and figures inside text (a document, an error message);
+    and the figures of the request itself (the site's id). Figures in text keep the percentage they were written
+    with; a numeric field may be read as a percentage only if it holds a relative value."""
+    out = [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(request)]
+    for key, leaf in leaves(list(results)):
         if isinstance(leaf, bool) or leaf is None:
             continue
         if isinstance(leaf, int | float):
             if math.isfinite(leaf):
-                out.append(abs(float(leaf)))
+                out.append(Known(abs(float(leaf)), bool(RELATIVE.search(key))))
         elif isinstance(leaf, str):
-            out += [c.value for c in numbers_in(leaf)]
+            out += [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(leaf)]
     return out
 
 
-def traced(cited: Cited, known: list[float]) -> bool:
+def traced(cited: Cited, known: list[Known]) -> bool:
+    """A plain number matches a known value as written or rounded; a percentage matches only a relative value (a
+    share, a change, a ratio, or a figure written as a percentage), times 100."""
     tolerance = 0.5 * 10**-cited.decimals + 1e-9
-    return any(
-        abs(v - cited.value) <= tolerance or (cited.percent and abs(100 * v - cited.value) <= tolerance) for v in known
-    )
+    if cited.percent:
+        return any(k.relative and abs(100 * k.value - cited.value) <= tolerance for k in known)
+    return any(abs(k.value - cited.value) <= tolerance for k in known)
 
 
 def _same(cited: object, actual: object) -> bool:
+    """Evidence must copy the value: numbers equal (to float noise), text equal but for case and spaces."""
     if isinstance(actual, bool) or isinstance(cited, bool) or actual is None or cited is None:
         return cited == actual
     if isinstance(actual, int | float) and isinstance(cited, int | float):
-        shown = str(cited).split(".")
-        decimals = len(shown[1]) if len(shown) == 2 and shown[1] != "0" else 0
-        return abs(float(cited) - float(actual)) <= 0.5 * 10**-decimals + 1e-9
+        return abs(float(cited) - float(actual)) <= 1e-9 * max(1.0, abs(float(actual)))
     return str(cited).strip().casefold() == str(actual).strip().casefold()
 
 
@@ -254,35 +280,45 @@ def parse_time(text: str | None, tz: str) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=ZoneInfo(tz))
 
 
-def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str) -> Check:
-    """Parse a submitted report and list everything wrong with it."""
+def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, request: str = "") -> Check:
+    """Parse a submitted report and list everything wrong with it. Numbers in the text are traced against the
+    results the report cites as evidence (all results if it cites none: an abstention or a refusal), and the
+    request; a number that only appears in a result the report does not cite must be cited first."""
     try:
         report = Report.model_validate(raw)
     except ValidationError as e:
         return Check(None, [f"the report does not match the schema: {e.errors()[0]['msg']}"])
     problems: list[str] = []
-    known = corpus(results)
+    refs = {e.ref for h in report.hypotheses for e in h.evidence if e.ref in results}
+    known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
     cited = [c for text in report.texts() for c in numbers_in(text)]
     untraced = [c.text for c in cited if not traced(c, known)]
     if untraced:
+        where = "the results this report cites as evidence" if refs else "any result"
         problems.append(
-            "these numbers are not in any tool result: " + ", ".join(dict.fromkeys(untraced)) + ". Write numbers "
-            "only as a result gives them (rounded, without sign, or a share as a percentage), or leave them out."
+            f"these numbers are not in {where}: " + ", ".join(dict.fromkeys(untraced)) + ". Write numbers only as a "
+            "result gives them (rounded, without sign, or a share as a percentage), cite the result they come from as "
+            "evidence, or leave them out."
         )
     for k, h in enumerate(report.hypotheses):
         for e in h.evidence:
             if e.ref not in results:
                 problems.append(f"hypothesis {k + 1}: no result with ref {e.ref!r}")
                 continue
+            result = results[e.ref]
+            if isinstance(result, Mapping) and set(result) == {"error"} and report.status != "refuse":
+                problems.append(f"hypothesis {k + 1}: {e.ref} is an error message, not evidence for a cause")
+                continue
             try:
-                actual = lookup(results[e.ref], e.field.removeprefix("result."))
+                actual = lookup(result, e.field.removeprefix("result."))
             except KeyError:
                 problems.append(f"hypothesis {k + 1}: result {e.ref} has no field {e.field!r}")
                 continue
             if isinstance(actual, Mapping | list):
                 problems.append(f"hypothesis {k + 1}: {e.ref}.{e.field} is not a single value; name one inside it")
             elif not _same(e.value, actual):
-                problems.append(f"hypothesis {k + 1}: {e.ref}.{e.field} is {actual!r}, not {e.value!r}")
+                wrong = f"{e.ref}.{e.field} is {actual!r}, not {e.value!r}"
+                problems.append(f"hypothesis {k + 1}: {wrong}; copy it exactly")
         try:
             start, end = parse_time(h.start, tz), parse_time(h.end, tz)
         except ValueError:

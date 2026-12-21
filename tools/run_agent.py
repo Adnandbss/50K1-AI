@@ -98,6 +98,7 @@ def main() -> None:
     client = anthropic.Anthropic(max_retries=4)
     meter = CostMeter()
     out.mkdir(parents=True, exist_ok=True)
+    (out / "answers.jsonl").write_text("", encoding="utf-8")  # a rerun under the same name replaces the answers
     spent_before = meter.spent
     answers, outcomes, done = [], [], []
     for case in cases:

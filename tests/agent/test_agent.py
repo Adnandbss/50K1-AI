@@ -9,6 +9,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import anthropic
+import httpx2
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,7 +19,7 @@ from anthropic.types.beta import BetaMessage
 
 from edrift.agent import prompts
 from edrift.agent.loop import AgentConfig, attempts, echo, live
-from edrift.agent.report import REPORT_SCHEMA, SUBMIT, check, lookup, numbers_in, traced
+from edrift.agent.report import REPORT_SCHEMA, SUBMIT, Known, check, lookup, numbers_in, traced
 from edrift.agent.tools import SPECS, Toolbox
 from edrift.analysis.context import Document
 from edrift.analysis.workspace import ToolError
@@ -100,7 +102,12 @@ class FakeMessages:
 
         class Stream:
             def __enter__(self) -> Any:
+                if isinstance(reply, Exception):
+                    raise reply
                 return self
+
+            def __iter__(self) -> Any:
+                return iter(["message_start", "message_stop"])
 
             def __exit__(self, *exc: object) -> bool:
                 return False
@@ -349,10 +356,11 @@ def test_numbers_leave_out_dates_times_and_years() -> None:
 
 
 def test_a_number_is_traced_rounded_unsigned_or_as_a_percentage() -> None:
-    known = [0.1234, 1234.47, 2.0]
+    known = [Known(0.1234, True), Known(1234.47, False), Known(2.0, False)]
     cite = lambda text: numbers_in(text)[0]  # noqa: E731
     assert traced(cite("12 %"), known) and traced(cite("12.3%"), known) and traced(cite("1,234"), known)
     assert not traced(cite("13 %"), known) and not traced(cite("0.13"), known) and not traced(cite("12"), known)
+    assert not traced(cite("200 %"), known)  # 2.0 is not a share: no percentage reading
 
 
 def test_evidence_must_match_its_field() -> None:
@@ -366,7 +374,9 @@ def test_evidence_must_match_its_field() -> None:
     assert any("r1.largest[0].hour is 22" in p for p in problems) and any(
         "no result with ref 'r2'" in p for p in problems
     )
-    assert not any("gap_share" in p for p in problems)  # -0.08 is -0.0812 at the precision written
+    assert any("r1.gap_share is -0.0812, not -0.08" in p for p in problems)  # evidence copies the value exactly
+    body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": 0}]
+    assert any("not 0" in p for p in check(body, results, TZ).problems)  # 0 is not "anything from -0.5 to 0.5"
 
 
 def test_a_diagnosis_ranks_distinct_causes_with_coherent_confidences() -> None:
@@ -383,3 +393,73 @@ def test_a_diagnosis_ranks_distinct_causes_with_coherent_confidences() -> None:
     assert check(report(status="refuse", hypotheses=[]), results, TZ).problems == [
         "a refusal must say why (refusal_reason)"
     ]
+
+
+# --- what the review found ----------------------------------------------------------------------------------------
+REAL = {"r1": {"gap_kwh": 3605.2, "gap_share": 0.044, "days_above": 7, "mean_temp_c": -3.1},
+        "r2": {"base_kwh_per_hour": 90.3, "unoccupied_gap_share": 0.731}}  # fmt: skip
+CITE_R1 = [{"ref": "r1", "field": "gap_share", "value": 0.044}]
+
+
+def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, request: str = "") -> list[str]:
+    body = report(summary=summary)
+    body["hypotheses"][0]["evidence"] = evidence
+    return check(body, REAL, TZ, request).problems
+
+
+@pytest.mark.parametrize(
+    "invented",
+    [
+        "The building used 1950 kWh more than expected.",  # a number in the year range is still a number
+        "An extra 1,987 kWh went unexplained.",
+        "About .73 of the gap is at night.",  # a leading dot
+        "Night load rose x12345 times.",  # glued to a letter
+        "Unoccupied load is 73 % above expectation.",  # true, but in a result the report does not cite
+    ],
+)
+def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
+    assert any("not in" in p for p in problems_with(invented))
+
+
+@pytest.mark.parametrize(
+    "fine",
+    [
+        "Since 04.03.2019 and from 11 February, in 2019, the gap was 4 % (3,605 kWh) over 7 days.",
+        "At drammen-6441 the gap was 4 %.",  # the site's id comes from the request
+        "From February 11, 2019 the gap stayed near 4.4 %; r1 shows it, at -3.1 °C on average.",
+    ],
+)
+def test_correct_reports_are_not_rejected(fine: str) -> None:
+    request = "Please investigate electricity use at drammen-6441 from 2019-02-01 to 2019-03-01."
+    assert problems_with(fine, request=request) == []
+
+
+def test_an_error_is_not_evidence_for_a_cause() -> None:
+    results = {**REAL, "r3": {"error": "this site has no gas meter"}}
+    body = report()
+    body["hypotheses"][0]["evidence"] = [{"ref": "r3", "field": "error", "value": "this site has no gas meter"}]
+    assert any("error message, not evidence" in p for p in check(body, results, TZ).problems)
+
+
+def test_the_reservation_covers_every_fallback_hop(meter: CostMeter) -> None:
+    alone = meter.reserve("claude-opus-5-5", 10_000, 1_000, "alone")
+    both = meter.reserve("claude-opus-5-5", 10_000, 1_000, "with fallbacks", ("claude-opus-5", "claude-opus-4-8"))
+    hop = (10_000 * 5.0 * 2 + 1_000 * 25.0) / 1e6
+    assert both.usd == pytest.approx(alone.usd + 2 * hop)
+
+
+def test_an_unnamed_attempt_is_priced_at_the_dearest_model() -> None:
+    rows = [{"type": "message", "input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 0,
+             "cache_creation_input_tokens": 0}] * 2  # fmt: skip
+    parts = attempts(message([], iterations=rows), "claude-opus-5-5", ("claude-opus-5", "claude-opus-4-8"))
+    assert [m for m, _ in parts] == ["claude-opus-5", "claude-opus-5"]
+    single = attempts(message([], iterations=rows[:1]), "claude-opus-5-5", ("claude-opus-5",))
+    assert [m for m, _ in single] == ["claude-opus-5-5"]
+
+
+def test_a_server_error_before_any_output_is_not_charged(meter: CostMeter) -> None:
+    response = httpx2.Response(529, request=httpx2.Request("POST", "https://api.example/v1/messages"))
+    overloaded = anthropic.APIStatusError("overloaded", response=response, body=None)
+    with pytest.raises(anthropic.APIStatusError):
+        run([lambda _: overloaded], meter)  # type: ignore[list-item]
+    assert meter.spent == 0 and meter.reserved == 0
