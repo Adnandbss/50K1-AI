@@ -137,8 +137,9 @@ synthetic building with the benchmark's own fault injector: the tool meant to se
 injected amount.
 
 **Two measures were wrong on real data and were replaced.** The base load "change against the reference period"
-moves with the season (+54 % median on no-fault cases in winter against a year-round reference), so the tool also
-gives the unoccupied-hour load against what the reference expects. Telling a raised set point from a step change by
+moves with the season (median +54 % on the no-fault cases of train and dev, `tools/feature_summary.py`), so the tool
+also gives the unoccupied-hour load against what the reference expects (median -1 % on the same cases, +20 % on
+night base-load faults). Telling a raised set point from a step change by
 the slope of the relative gap failed on cold-only periods (too little temperature range); the tool now compares the
 share of the heating slope the gap adds with the share of energy it adds, with the uncertainty of the first. Meter
 checks add readings over 10 times the expected value: two spikes on night hours stayed under the "5 times the 99th
@@ -148,7 +149,25 @@ percentile" rule.
 library (`libomp`, via Homebrew) that this project does not install on the machine. scikit-learn's
 `HistGradientBoostingClassifier` is the same algorithm family and ships its own runtime.
 
-**C1 and C2 on dev (60 cases), meter data only** (`tools/run_baselines.py`): rules 62 % top-1 [47, 75], top-3 85 %,
-false causes 35 %; gradient boosting (trained on train) 65 % top-1 [60, 70], top-3 83 %, false causes 40 %. Neither
-meets the false-cause floor of 20 %. To pass R1 the agent must beat C2 by 10 points, so about 75 % top-1. The rules
+**C1 and C2 on dev (60 cases), meter data only** (`tools/run_baselines.py`, after the review fixes below): rules
+58 % top-1 [48, 67], top-3 82 %, false causes 35 %; gradient boosting (trained on train) 67 % top-1 [58, 75],
+top-3 93 %, false causes 35 %. Neither meets the false-cause floor of 20 %. To pass R1 the agent must beat C2 by
+10 points, so about 77 % top-1. A building-wise cross-validation on train (review) put C2 level with other standard
+classifiers: it is not a weakened baseline. The rules
 were not tuned further on dev: a baseline fitted to 60 cases would flatter the comparison. Test runs wait for phase 4.
+
+**The review of phase 2 found tools that returned wrong numbers without an error**, which an agent would cite:
+- Public holidays were expected like working days, so Christmas showed as a 50 % "drop" and an episode an agent
+  would read as a closure. The reference model now counts public holidays as Sundays, in fitting and in
+  prediction. The drift detector used to generate the cases keeps the plain model (an option, off by default), so
+  the frozen cases do not move. School holidays and Christmas Eve are still not modelled: a stated limit.
+- Shares exploded when their denominator was near zero (91.67, that is 9,167 % of the gap in occupied hours, on a
+  3 kWh gap). Shares of the gap are now withheld when the gap is under 1 % of the expected energy, the heating-slope
+  shares when the reference slope is not clearly positive, and spike counts ignore hours expected near zero.
+- The steel plant, with no weather, crashed every tool: the model now drops temperature terms when there is no
+  weather. Holidays follow the site's country, and only Norway's are known: no Norwegian holiday on a Korean site.
+- The reference period ended an hour off when a clock change fell inside its last week; it is now computed on
+  calendar dates.
+Addendum 2 to the criteria completes addendum 1 (train and dev changed too) and states what C2 is. The phase 1 audit
+paragraph above was edited in place when addendum 1 changed its figures (from 52 % and 19 % to 50 % and 20 %);
+addendum 1 keeps the record.

@@ -1,11 +1,13 @@
 """Day types for load analysis: working days, Saturdays, and Sundays with public holidays.
 
-Norwegian public holidays (the Drammen sites): New Year, Maundy Thursday, Good Friday, Easter Monday, 1 May,
-17 May, Ascension, Whit Monday, 25 and 26 December. Easter Sunday and Whit Sunday fall on Sundays anyway.
+Public holidays are known for Norway only (the Drammen sites): New Year, Maundy Thursday, Good Friday, Easter Monday,
+1 May, 17 May, Ascension, Whit Monday, 25 and 26 December. Elsewhere no day is treated as a holiday, rather than the
+wrong country's. School holidays are not modelled: a school week off still looks like an unexplained drop.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from functools import cache
 from typing import Literal
@@ -40,9 +42,14 @@ def norwegian_holidays(year: int) -> frozenset[date]:
     return frozenset(moving + fixed)
 
 
-def day_types(local: pd.DatetimeIndex) -> np.ndarray:
+def holiday_calendar(country: str | None) -> Callable[[int], frozenset[date]] | None:
+    return norwegian_holidays if country == "NO" else None
+
+
+def day_types(local: pd.DatetimeIndex, country: str | None = "NO") -> np.ndarray:
     """Day type of each timestamp (already in local time)."""
     days = local.normalize()
-    holiday = np.array([d.date() in norwegian_holidays(d.year) for d in days])
+    calendar = holiday_calendar(country)
+    holiday = np.array([calendar is not None and d.date() in calendar(d.year) for d in days], dtype=bool)
     weekday = local.day_of_week.to_numpy()
     return np.where(holiday | (weekday == 6), "sunday_holiday", np.where(weekday == 5, "saturday", "working_day"))

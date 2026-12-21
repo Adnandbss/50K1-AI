@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from edrift.analysis.calendar import DAY_TYPES, DayType
 from edrift.analysis.workspace import Workspace, rounded
 
+MIN_GAP_TO_SPLIT = 0.01
+
 
 def _by_hour(values: pd.Series, rows: np.ndarray, hours: np.ndarray) -> list[float | None]:
     means = pd.Series(values.to_numpy()[rows]).groupby(hours[rows]).mean()
@@ -66,7 +68,8 @@ class GapByHour(BaseModel):
     period: str
     total_gap_kwh: float | None
     share_in_occupied_hours: float | None = Field(
-        description="share of the gap falling in hours the reference model counts as occupied"
+        description="share of the gap falling in hours the reference model counts as occupied; None when the gap "
+        "is under 1 % of the expected energy, too small to split"
     )
     share_on_working_days: float | None
     occupied_hours_per_week: int = Field(description="hours of the week the reference model counts as occupied")
@@ -93,8 +96,12 @@ def gap_by_hour(ws: Workspace, start: date | None = None, end: date | None = Non
     ]  # fmt: skip
     cells.sort(key=lambda c: -(c.mean_gap_kwh or 0.0))
 
+    expected_total = float(ws.expected[rows].sum())
+
     def share(mask: np.ndarray) -> float | None:
-        return rounded(float(gap[rows & mask].sum()) / total, 3) if abs(total) > 1e-9 else None
+        if expected_total <= 0 or abs(total) < MIN_GAP_TO_SPLIT * expected_total:
+            return None
+        return rounded(float(gap[rows & mask].sum()) / total, 3)
 
     return GapByHour(
         period=ws.describe(window),

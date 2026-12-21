@@ -22,6 +22,7 @@ class SiteMeta(BaseModel):
     floor_area_m2: float | None = None
     year_built: int | None = None
     local_tz: str = Field(description="IANA zone used for hour-of-day and day-of-week features")
+    country: str | None = Field(default=None, description="ISO 3166 code; sets the public-holiday calendar")
     notes: str | None = None
     primary_meters: dict[str, str] = Field(default_factory=dict, description="energy type -> meter column")
     attributes: dict[str, str] = Field(default_factory=dict, description="other raw metadata, as provided")

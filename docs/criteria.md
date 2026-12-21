@@ -132,3 +132,15 @@ enforces it. No candidate had run on any split.
   meter data (was 19 %); words and form together 50 % (was 52 %); the words alone, the strong-anomaly cue and the
   detector rates are unchanged.
 - The decision rules R1 to R4, the floors and the budget are unchanged.
+
+## Addendum 2 (2026-12-21): completing addendum 1, and what C2 is
+
+- Addendum 1 named the test split only. The same change applied to the other splits, which are used for training
+  and tuning: 23 test cases, 44 train cases and 9 dev cases changed, all of them meter faults and closures, and in
+  each only the requested period and its question. New fingerprints: train `6ea698303a4c…` (was `d1822fe6d831…`),
+  dev `6afee5d85ea7…` (was `9ed270230b24…`), test `7e58e7263d39…` (was `3f8ae5f42a87…`).
+- C2 is scikit-learn's `HistGradientBoostingClassifier`, not LightGBM: the same algorithm family (histogram-based
+  gradient-boosted trees), chosen because LightGBM's macOS build needs a system OpenMP library this project does not
+  install. In a building-wise cross-validation on train, it scores like the alternatives tried (other gradient
+  boosting settings, random forests, extra trees); it is not a weakened baseline.
+- The rules R1 to R4, the floors and the budget are unchanged.

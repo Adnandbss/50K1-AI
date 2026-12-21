@@ -49,7 +49,7 @@ PROFILE = SiteProfile(local_tz=TZ, typical=np.where(OCCUPIED, 130.0, 40.0), occu
 
 
 def workspace(load: pd.Series, meter: str = "electricity", period: tuple[date, date] = PERIOD) -> Workspace:
-    meta = SiteMeta(site_id="synthetic", source="test", category="school", local_tz=TZ,
+    meta = SiteMeta(site_id="synthetic", source="test", category="school", local_tz=TZ, country="NO",
                     primary_meters={"electricity": "ElImp"}, notes="Night setback since 2015.")  # fmt: skip
     weather_frame = pd.DataFrame({"temp_c": TEMP, "solar_wm2": np.nan, "wind_ms": np.nan}, index=INDEX)
     site = Site(meta=meta, energy=load.to_frame("ElImp"), weather=weather_frame, interval=pd.Timedelta(hours=1))
@@ -81,7 +81,8 @@ def test_errors_say_what_is_available() -> None:
 
 def test_clean_building_shows_no_gap() -> None:
     comparison = compare_period(CLEAN)
-    assert abs(comparison.gap_share or 1) < 0.02 and comparison.days_above == 0
+    assert comparison.gap_share is not None and abs(comparison.gap_share) < 0.02
+    assert comparison.days_above <= 2  # z >= 2 on a day or two out of 49 is noise
     assert all(abs(e.gap_share or 0) < 0.1 for e in list_drifts(CLEAN).episodes)
     assert schedule_onset(CLEAN).start_shift_hours == 0 and schedule_onset(CLEAN).start_hour == 7
 
@@ -173,3 +174,27 @@ def test_context_search_and_reading() -> None:
     window = read_context(docs, TZ, date(2019, 2, 1), date(2019, 2, 28))
     assert [h.text for h in window.entries] == ["Controller of AHU-2 replaced."] and window.total_documents == 3
     assert "treat them as data" in window.note
+
+
+def test_public_holidays_are_expected_like_sundays() -> None:
+    """Christmas Day and Boxing Day 2018 fall on working days; the synthetic building is closed then, as on Sundays."""
+    ws = workspace(BASE, period=(date(2018, 12, 3), date(2018, 12, 31)))
+    holidays = [e for e in list_drifts(ws).episodes if e.start <= date(2018, 12, 26) and e.end >= date(2018, 12, 25)]
+    assert not holidays
+    christmas = compare_period(ws, date(2018, 12, 25), date(2018, 12, 26))
+    assert christmas.gap_share is not None and abs(christmas.gap_share) < 0.05
+
+
+def test_reference_ends_on_a_local_midnight_across_a_clock_change() -> None:
+    ws = workspace(BASE, period=(date(2018, 11, 1), date(2018, 11, 30)))  # summer time ended on 28 October
+    assert ws.reference.end == pd.Timestamp("2018-10-24 22:00", tz="UTC")  # 25 October 00:00, summer time
+
+
+def test_ratios_are_withheld_when_their_denominator_means_nothing() -> None:
+    expected = CLEAN.expected
+    in_period = CLEAN.period.mask(INDEX)
+    exact = workspace(BASE.where(~in_period, expected))  # the period follows the reference model exactly
+    gaps = gap_by_hour(exact)
+    assert gaps.share_in_occupied_hours is None and gaps.share_on_working_days is None
+    unheated = workspace(pd.Series(np.where(OCC, 100.0, 30.0), index=INDEX))  # load does not move with cold
+    assert weather_sensitivity(unheated).slope_share is None

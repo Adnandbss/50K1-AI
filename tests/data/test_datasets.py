@@ -114,3 +114,21 @@ def test_weekly_keeps_clock_change_weeks_in_local_time() -> None:
     for week in (spring, autumn):
         readings = hourly[(hourly.index >= week) & (hourly.index < week + pd.Timedelta(days=7))]
         assert local.loc[week, "ElImp"] == pytest.approx(readings.mean() * len(readings))
+
+
+@requires_raw
+def test_tools_work_on_the_steel_plant() -> None:
+    """15-minute data, no weather, a Korean site: no temperature terms and no Norwegian holidays."""
+    from datetime import date
+
+    from edrift.analysis.drifts import compare_period
+    from edrift.analysis.profile import load_profile
+    from edrift.analysis.workspace import Workspace
+
+    ws = Workspace(steel.load(), "electricity", date(2018, 10, 1), date(2018, 10, 31))
+    assert ws.model.knots is None and ws.model.interval == pd.Timedelta(minutes=15)
+    comparison = compare_period(ws)
+    assert comparison.days_compared >= 28 and abs(comparison.gap_share or 1) < 0.5
+    may_17 = ws.day_type[(ws.local.month == 5) & (ws.local.day == 17)]
+    assert set(may_17) == {"working_day"}  # a Thursday, and not a holiday in Korea
+    assert {p.day_type for p in load_profile(ws).profiles} >= {"working_day", "saturday"}

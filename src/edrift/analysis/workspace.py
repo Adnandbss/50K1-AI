@@ -17,8 +17,8 @@ from functools import cached_property
 import numpy as np
 import pandas as pd
 
-from edrift.analysis.calendar import day_types
-from edrift.baseline.towt import TowtModel, fit_towt
+from edrift.analysis.calendar import day_types, holiday_calendar
+from edrift.baseline.towt import Holidays, TowtModel, day_of_week, fit_towt
 from edrift.data.site import Site
 
 REFERENCE_DAYS = 365
@@ -76,7 +76,11 @@ class Workspace:
 
     @cached_property
     def day_type(self) -> np.ndarray:
-        return day_types(self.local)
+        return day_types(self.local, self.site.meta.country)
+
+    @property
+    def holidays(self) -> Holidays | None:
+        return holiday_calendar(self.site.meta.country)
 
     # --- windows ----------------------------------------------------------------------------------------------
     def window(self, start: date, end: date, label: str) -> Window:
@@ -101,30 +105,40 @@ class Workspace:
 
     @cached_property
     def reference(self) -> Window:
-        end = self.period.start.tz_convert(self.tz).normalize() - REFERENCE_GAP
-        start = max(end - timedelta(days=REFERENCE_DAYS), self.index[0].tz_convert(self.tz))
+        # computed on calendar dates, then localized: subtracting days from a local time shifts it by an hour across
+        # a clock change
+        first_day = self.period.start.tz_convert(self.tz).date()
+        end = self._local_midnight(first_day - REFERENCE_GAP)
+        start = max(self._local_midnight(first_day - REFERENCE_GAP - timedelta(days=REFERENCE_DAYS)), self.index[0])
         if (end - start).days < MIN_REFERENCE_DAYS:
             raise ToolError(
                 f"only {(end - start).days} days of history before the investigated period; at least "
                 f"{MIN_REFERENCE_DAYS} are needed for a reference"
             )
-        return Window(start.tz_convert("UTC"), end.tz_convert("UTC"), "reference period")
+        return Window(start, end, "reference period")
+
+    def _local_midnight(self, day: date) -> pd.Timestamp:
+        local = pd.Timestamp(day).tz_localize(self.tz, nonexistent="shift_forward", ambiguous=False)
+        return local.tz_convert("UTC")
 
     # --- model ------------------------------------------------------------------------------------------------
     @cached_property
     def model(self) -> TowtModel:
+        """TOWT on the reference period; public holidays count as Sundays; no temperature terms without weather."""
         rows = self.reference.mask(self.index)
-        return fit_towt(self.load[rows], self.tz, self.temp[rows])
+        temp = self.temp[rows]
+        return fit_towt(self.load[rows], self.tz, None if temp.isna().all() else temp, self.holidays)
 
     @cached_property
     def expected(self) -> pd.Series:
         """Hourly load the reference model expects, with the actual weather (NaN where it cannot say)."""
-        return pd.Series(self.model.predict(self.index, self.temp.to_numpy()), index=self.index)
+        temp = self.temp.to_numpy() if self.model.knots is not None else None
+        return pd.Series(self.model.predict(self.index, temp), index=self.index)
 
     @cached_property
     def occupied(self) -> np.ndarray:
         """Per reading: the hour of the week is an occupied one in the reference model."""
-        slot = self.local.day_of_week.to_numpy() * 24 + self.local.hour.to_numpy()
+        slot = day_of_week(self.local, self.holidays) * 24 + self.local.hour.to_numpy()
         hourly = self.model.occupied if len(self.model.occupied) == 168 else self.model.occupied.reshape(168, -1).any(1)
         return hourly[slot]
 

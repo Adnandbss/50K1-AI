@@ -67,7 +67,8 @@ class WeatherSensitivity(BaseModel):
     gap_share: float | None = Field(description="gap over expected energy in the period")
     slope_share: float | None = Field(
         description="gap_vs_cold over the reference slope: about gap_share for a uniform change, above it when the "
-        "change grows with cold"
+        "change grows with cold. None when the reference slope is not clearly positive (building barely heated by "
+        "this meter)"
     )
     slope_share_standard_error: float | None = Field(description="compare the two shares against this uncertainty")
 
@@ -84,6 +85,12 @@ def weather_sensitivity(ws: Workspace, start: date | None = None, end: date | No
     reference_slope = _slope(ref["a"].to_numpy(), ref["hdd"].to_numpy(), ref["dow"].to_numpy())
     gap_slope = _slope(gap, hdd, None)
     expected_total = float(now["e"].sum())
+    # the shares divide by the reference slope: only for a building whose load clearly grows with cold
+    heated = (
+        reference_slope.value is not None
+        and reference_slope.standard_error is not None
+        and reference_slope.value > 2 * reference_slope.standard_error
+    )
     return WeatherSensitivity(
         period=ws.describe(window),
         mean_temp_c=rounded(now["t"].mean(), 1),
@@ -93,10 +100,10 @@ def weather_sensitivity(ws: Workspace, start: date | None = None, end: date | No
         gap_vs_cold=gap_slope,
         relative_gap_vs_cold=_slope(rel, hdd, None),
         gap_share=rounded(float(gap.sum()) / expected_total, 3) if expected_total > 0 else None,
-        slope_share=rounded(gap_slope.value / reference_slope.value, 3)
-        if gap_slope.value is not None and reference_slope.value
+        slope_share=rounded(gap_slope.value / reference_slope.value, 3)  # type: ignore[operator]
+        if heated and gap_slope.value is not None
         else None,
-        slope_share_standard_error=rounded(gap_slope.standard_error / reference_slope.value, 3)
-        if gap_slope.standard_error is not None and reference_slope.value
+        slope_share_standard_error=rounded(gap_slope.standard_error / reference_slope.value, 3)  # type: ignore[operator]
+        if heated and gap_slope.standard_error is not None
         else None,
     )

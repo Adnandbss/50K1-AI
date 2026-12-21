@@ -13,6 +13,7 @@ from edrift.data.quality import IssueKind, assess
 
 UNIT_RATIO = 20.0
 HOUR_RATIO = 10.0
+MIN_EXPECTED_SHARE = 0.01
 MAX_ISSUES = 15
 
 
@@ -56,6 +57,8 @@ def meter_checks(ws: Workspace, start: date | None = None, end: date | None = No
     daily = frame.groupby(level=0).sum(min_count=1).dropna()
     ratio = (daily["a"] / daily["e"]).replace([np.inf, -np.inf], np.nan).dropna()
     far = int(((ratio > UNIT_RATIO) | (ratio < 1 / UNIT_RATIO)).sum())
+    expected = ws.expected[rows]
+    floor = MIN_EXPECTED_SHARE * float(expected.mean()) if expected.notna().any() else np.inf  # no ratio to ~0
     values = part.to_numpy()
     same = np.r_[False, (values[1:] == values[:-1]) & (values[1:] != 0) & ~np.isnan(values[1:])]
     longest, run = 0, 0
@@ -69,5 +72,5 @@ def meter_checks(ws: Workspace, start: date | None = None, end: date | None = No
         counts={kind: report.count(kind) for kind in ("gap", "stuck", "zero_run", "negative", "spike")},
         days_far_off_reference=far,
         longest_identical_run_hours=round((longest + 1) * hours if longest else 0.0, 2),
-        readings_far_above_reference=int((part > HOUR_RATIO * ws.expected[rows].clip(lower=1e-9)).sum()),
+        readings_far_above_reference=int((part > HOUR_RATIO * expected.clip(lower=floor)).sum()),
     )
