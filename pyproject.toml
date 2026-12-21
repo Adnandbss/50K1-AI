@@ -3,6 +3,8 @@ name = "edrift"
 version = "0.1.0"
 description = "Energy drift detection on metered sites, and an agent that investigates their causes"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Adnandbss", email = "220202918+Adnandbss@users.noreply.github.com" }
 ]

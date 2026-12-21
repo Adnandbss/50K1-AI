@@ -58,3 +58,7 @@ src/edrift/drift/      drift episodes
 tools/                 parity golden generation, measurements
 docs/decisions.md      what was decided and why
 ```
+
+## License
+
+Code: [MIT](LICENSE). The datasets keep their own licences (CC BY 4.0, see above); they are not distributed here.
