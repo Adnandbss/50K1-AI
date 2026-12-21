@@ -105,8 +105,8 @@ Before the report is accepted, `report.check` verifies, in code:
   empty), or where in the result the quoted text actually is. A cause cannot be both kept and ruled out (the prompt
   says so).
 - **Numbers.** Every number in the report's text is found in the results the report cites as evidence (for any cause,
-  kept or ruled out), or in the energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
-  at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
+  kept or ruled out), or in the energy manager's question (the site's id): as written, rounded or without its sign;
+  a whole number ending in zeros at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
   share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
   only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document, never as a plain
   number (12 is not 11:47). Dates: only a full ISO date (2019-03-04) is left out, and the model is told to write
