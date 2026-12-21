@@ -200,3 +200,13 @@ was renamed 50K1 AI: "ISOFLOW" collided with a well-known open-source diagram to
   rule; the train-only variant is reported alongside. Other classical text models were tried in review on dev
   (TF-IDF words or characters with logistic regression, character naive Bayes): none beat C2 when trained on train
   only, which confirms the limit is the phrasing shift, not the model.
+
+**Raw-file ingestion, and the rule that came out of its review.** `edrift.data.ingest` was written in a separate
+session and reviewed twice with adversarial files built by the reviewer, not by its author. The first round found
+five files that came out plausible but wrong with no warning: a step-number or weekday column taken as the meter,
+Excel text decimals read ten times too large, naive UTC or standard-time exports shifted an hour, a thousands comma
+read as a decimal one, an unlabelled temperature read as energy. The second round found that a guessed temperature
+could displace a column named "Outdoor temperature". The rule since: ingestion never resolves an ambiguity without
+saying so. The report separates assumptions (readings that could change a value, with what a wrong guess would cost)
+from notes (readings the file itself settles), so that a plain file carries only two assumptions: the time zone and
+whether stamps mark interval starts.
