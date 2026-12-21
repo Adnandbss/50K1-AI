@@ -627,3 +627,12 @@ def test_the_hint_never_points_to_an_error() -> None:
     body = report(summary="The gap was 4 % over 73 days.")
     body["hypotheses"][0]["evidence"] = CITE_R1
     assert any("73 (in no result: computed?)" in p for p in check(body, results, TZ).problems)
+
+
+def test_an_empty_object_is_cited_as_braces() -> None:
+    results = {**REAL, "r6": {"counts": {}}}
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r6", "field": "counts", "value": "0"}]
+    assert any("cite it with the value {}" in p for p in check(body, results, TZ).problems)
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r6", "field": "counts", "value": "{}"}]
+    assert check(body, results, TZ).problems == []

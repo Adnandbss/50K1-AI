@@ -329,5 +329,7 @@ per case. In all three probes, 0.53 USD.
 **An empty list is now evidence of absence.** Four of Sonnet's five first reports were rejected for the same reason:
 citing `issues` or `episodes`, empty, to show that nothing was found. That is true evidence (an empty list of meter
 issues is what a clean meter looks like) and it cannot carry a number, so an empty list or object cited as `[]` or
-`{}` is now accepted, and the prompt says so. Sonnet also wrote few figures (0 to 4 per report): a strict guardrail
+`{}` is now accepted, and the prompt says so. Citing it makes that result's other numbers traceable, as any citation
+does; a Fable 5.2 review measured that on dev this moves the chance rates by 0 to 1 point (3 on small integers), and
+that the model already cited the same results through another field when repairing. Sonnet also wrote few figures (0 to 4 per report): a strict guardrail
 can push a model towards vague text, so the number of figures per report is now worth watching.

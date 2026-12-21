@@ -102,7 +102,7 @@ Before the report is accepted, `report.check` verifies, in code:
   (`gap_share`, `largest[0].hour`), and the value found there, copied exactly (a number to float precision; for a
   text, an excerpt of 20 characters or more counts). An error message is not evidence for a cause. When an item
   fails, the repair message says how to fix it: which single values sit inside a list it named, or where in the
-  result the quoted text actually is. An empty list cited as `[]` is evidence that nothing was found (no issue, no
+  result the quoted text actually is. An empty list or object cited as `[]` or `{}` is evidence that nothing was found (no issue, no
   episode). A cause cannot be both kept and ruled out (the prompt says so).
 - **Numbers.** Every number in the report's text is found in the results the report cites as evidence (for any cause,
   kept or ruled out), or in the energy manager's question (the site's id): as written, rounded or without its sign;

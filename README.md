@@ -83,7 +83,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-199 tests, ruff and pyright (with pandas-stubs) on every push.
+200 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
