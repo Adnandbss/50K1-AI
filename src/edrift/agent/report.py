@@ -437,6 +437,12 @@ def _evidence_problem(e: Evidence, results: Mapping[str, object], status: str) -
         return f"result {e.ref} has no field {e.field!r}"
     if isinstance(actual, Mapping | list):
         inside = [p for p, _ in _paths(actual, path)][:3]
+        if not inside:
+            kind = "list" if isinstance(actual, list) else "object"
+            return (
+                f"{e.ref}.{e.field} is an empty {kind}: there is no value to cite. Say it in words (no episode was "
+                "raised) or cite another single field of the result"
+            )
         return f"{e.ref}.{e.field} is not a single value; cite one value inside it, such as {', '.join(inside)}"
     if not _same(e.value, actual):
         hint = ""
@@ -481,11 +487,14 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
     known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
     untraced: dict[str, list[str]] = {}
     cited = 0
+    elsewhere = {ref: corpus([results[ref]], request) for ref in results if ref not in refs}
     for where, text in report.texts():
         for c in numbers_in(text, set(results)):
             cited += 1
             if not traced(c, known):
-                untraced.setdefault(where, []).append(c.text)
+                holders = [ref for ref, known_there in elsewhere.items() if traced(c, known_there)][:2]
+                hint = f" (in {' and '.join(holders)}, not cited)" if holders else " (in no result: computed?)"
+                untraced.setdefault(where, []).append(c.text + hint)
     if untraced:
         scope = "the results this report cites as evidence" if refs else "any result"
         listed = "; ".join(f"{where}: {', '.join(dict.fromkeys(texts))}" for where, texts in untraced.items())
@@ -510,6 +519,9 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
                 problems.append(f"hypothesis {k + 1}: end comes before start")
         if not 0 <= h.confidence <= 1:
             problems.append(f"hypothesis {k + 1}: confidence must be between 0 and 1")
+    both = {h.cause for h in report.hypotheses} & {r.cause for r in report.rejected}
+    if both:
+        problems.append(f"{', '.join(sorted(both))}: a cause cannot be both kept and ruled out")
     if report.status == "diagnosis":
         causes = [h.cause for h in report.hypotheses]
         if not 1 <= len(causes) <= MAX_HYPOTHESES:

@@ -296,18 +296,24 @@ few dates here); message threads (short, cached conversations gain little).
 
 **The probe.** Five dev cases, the full agent (C5) on Claude Haiku 5.5 at medium effort, 0.165 USD in all (0.033 per
 case, priced at Haiku's higher tier, so the bill is lower), a median of 23 seconds and 9 to 14 tool calls per case.
-The prompt cache worked as designed: the shared prefix (system prompt and tools, about 5,200 tokens) was written in
-the first case and read in every later one, and each turn read the whole history before it. Three cases out of five
+The prompt cache worked as designed: the shared prefix (system prompt and tools, 5,042 tokens) was written in the
+first case and read in every later one, and each turn read the whole history before it. Three cases out of five
 were right (weekend operation, night base load, meter fault); a schedule shift was called normal variation (ranked
 second), and a heating-sensitivity case ended as an abstention (its report named night base load first, after
 discounting an operator note about the heating curve because the gap did not grow with cold). Five cases decide
 nothing; they show the loop, the meter and the cache work.
 
-**The guardrail was the main friction, not invented numbers.** It rejected four first reports out of five: mostly
-true figures quoted in the reasons for ruling a cause out, from results the report did not cite (only the
-hypotheses could cite); twice a whole list cited as one value (`episodes`); once times of day no result gives; once
-a document quoted from the right result but the wrong entry. Each rejection costs a repair turn, and one case lost
-its answer to a second rejection. Changes (criteria addendum 5): ruled-out causes carry their own evidence; the
-repair message says in which part of the report each untraced number sits, lists the single values inside a list
-cited whole, and points to where a quoted text actually is; the prompt says that every number, in every part of the
-report, must come from a cited result.
+**The guardrail was the main friction.** It rejected four first reports out of five. Most numbers it refused were
+true figures quoted from results the report had not cited, only the hypotheses being able to cite: Saturday energy
+and weekend ratios in a ruled-out reason, schedule hours (17:00, 06:00, 16:00, which are `stop_hour` and
+`start_hour` of an uncited schedule result). Two reports cited a whole list as one value, both times an empty
+`episodes` list (the model meant "no episode was raised"). Two numbers were computed by the model in a hypothesis's
+reasoning: a difference (98 kWh/day) and a complement (88 %). And one second report quoted a document from the
+right result but the wrong entry, which cost that case its answer. Changes (criteria addendum 5): ruled-out causes
+carry their own evidence; the repair message names where each untraced number sits and which uncited result holds
+it (or that none does, a computed number), says when a cited list is empty, lists the values inside a non-empty
+one, and points to where a quoted text actually is; the prompt says that every number, in every part of the report,
+must come from a cited result, and that differences and complements are not allowed. A Fable 5.2 review replayed
+the four rejected first reports: the schema change alone fixes one; the other three depend on the model following
+the prompt, which the next probe measures. It also measured that citing more results raises the chance of an
+invented number passing (addendum 5 gives the figures).

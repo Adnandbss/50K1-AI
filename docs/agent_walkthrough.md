@@ -101,11 +101,10 @@ Before the report is accepted, `report.check` verifies, in code:
 - **Evidence.** Each item, for a cause kept or ruled out, names a ref that exists, a field of that result
   (`gap_share`, `largest[0].hour`), and the value found there, copied exactly (a number to float precision; for a
   text, an excerpt of 20 characters or more counts). An error message is not evidence for a cause. When an item
-  fails, the repair message says how to fix it: which single values sit inside a list it named, or where in the
-  result the quoted text actually is.
+  fails, the repair message says how to fix it: which single values sit inside a list it named (or that the list is
+  empty), or where in the result the quoted text actually is. A cause cannot be both kept and ruled out.
 - **Numbers.** Every number in the report's text is found in the results the report cites as evidence (for any cause,
-  kept or ruled out), or in the
-  energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
+  kept or ruled out), or in the energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
   at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
   share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
   only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document, never as a plain
@@ -151,7 +150,11 @@ Round tens pass more often because "20 %" is read at its precision (19 to 21 %).
 result names those hours (gap_by_hour lists the six hours with the largest gap). Small integers are the weak spot:
 results are full of them (counts of days, hours, the parts of dates), so an invented "12 consecutive days" passes
 about half the time; it is also why a date must be written in ISO form, where its numbers are not read at all. An
-abstention or a refusal that cites nothing is traced against all results (the last row, documents aside).
+abstention or a refusal that cites nothing is traced against all results (the last row, documents aside). In practice a
+report cites many results: in the first probe, five to eight per report (eight to nine with evidence on ruled-out
+causes), so its chance rates sit nearer the last row than the second. The repair message names, for each untraced
+number, where it sits in the report and which uncited result holds it, or that no result does (a number the model
+computed).
 
 Five reviews shaped these rules. The first version traced numbers against every result and read any value as a
 possible percentage: more than half of invented percentages passed. The second review found ordinary sentences that

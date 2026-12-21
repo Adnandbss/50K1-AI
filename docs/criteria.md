@@ -218,8 +218,19 @@ the candidates of the table and the evidence floor of R2 are implemented, where 
 ## Addendum 5 (2026-12-21): evidence for ruled-out causes
 
 Written after a probe of five dev cases with Claude Haiku 5.5 (the first model calls; no test case was run), as dev
-tuning. The report's ruled-out causes now carry their own evidence, in the same form as the hypotheses', and the
-results they cite count as cited: a number in a ruled-out reason passes when it is in one of them. In the probe,
-four first reports out of five were rejected, mostly for true figures quoted in ruled-out reasons from results the
-report had not cited. The rule of R2 is unchanged: every number in a delivered answer is traced to a cited result.
+tuning. The report's ruled-out causes now carry their own evidence, in the same form as the hypotheses', checked as
+strictly, and every result cited anywhere in the report counts as cited for every number in it (a figure in the
+summary passes through a result only a ruled-out cause cites). The rule of R2 is unchanged: every number in a
+delivered answer is traced to a cited result.
 
+- Why: four first reports out of five were rejected in the probe, mostly for true figures quoted from results the
+  report had not cited (only the hypotheses could cite).
+- What it fixes alone: replaying the four rejected first reports with evidence added to their ruled-out causes,
+  one is accepted (dev-004). The other three also contained numbers the model computed (a difference, a complement)
+  or cited an empty list as evidence; those need the model to follow the prompt, which now says so, and only a new
+  probe will show whether it does.
+- The cost: more results cited means more invented numbers pass by chance. On the five probe traces, with evidence
+  on ruled-out causes: 14 % of whole percentages, 33 % of round-ten percentages, 7 % of integers up to 500, 29 % of
+  whole hours, 70 % of small integers from 1 to 31 (against 13, 27, 6, 27 and 68 % with the first reports' own
+  citations, and 16, 40, 9, 35 and 80 % with every result). Real reports therefore sit nearer the "all ten data
+  tools" row of the walkthrough's table than the two-result row quoted in addendum 4.
