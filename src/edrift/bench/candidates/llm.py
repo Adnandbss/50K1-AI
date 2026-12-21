@@ -45,7 +45,7 @@ def measures_material(data: CaseData) -> dict[str, dict[str, Any]]:
     material: dict[str, dict[str, Any]] = {}
     for k, name in enumerate(DATA_TOOLS):
         try:
-            material[f"m{k + 1}"] = {"tool": name, "result": box.run(name, {"start": None, "end": None})}
+            material[f"m{k + 1}"] = {"tool": name, "result": box.run(name, {"start": "", "end": ""})}
         except ToolError as e:
             material[f"m{k + 1}"] = {"tool": name, "result": {"error": str(e)}}
     return material
@@ -75,7 +75,8 @@ def run_case(
         results.update({ref: entry["result"] for ref, entry in material.items()})
         outcome = investigate(
             client, replace(cfg, max_turns=ONE_CALL_TURNS), system=prompts.one_call_system(kind), tools=[SUBMIT_TOOL],
-            request=prompts.material_request(case.request.question, material), execute=None, results=results, tz=tz,
+            request=prompts.material_request(case.request.question, material), question=case.request.question,
+            execute=None, results=results, tz=tz,
             meter=meter, trace=Trace(trace_path), label=label,
         )  # fmt: skip
     # a check passes only when the investigation ends on it; any other end leaves a failed check or none, and

@@ -137,8 +137,8 @@ def last_result(params: dict[str, Any]) -> dict[str, Any]:
 
 def report(cause: str = "night_baseload", summary: str = "Night load rose.", **extra: Any) -> dict[str, Any]:
     base = {"status": "diagnosis", "summary": summary, "rejected": [], "site_checks": ["Check wing B."],
-            "refusal_reason": None,
-            "hypotheses": [{"cause": cause, "confidence": 0.7, "start": "2019-02-11", "end": None,
+            "refusal_reason": "",
+            "hypotheses": [{"cause": cause, "confidence": 0.7, "start": "2019-02-11", "end": "",
                             "reasoning": "The gap sits in unoccupied hours.", "evidence": []}]}  # fmt: skip
     return {**base, **extra}
 
@@ -151,7 +151,7 @@ def cite_gap(n: int, summary_number: bool = True) -> Turn:
         share = r1["gap_share"]
         text = f"The meter used {abs(share) * 100:.0f} % more than expected." if summary_number else "More use."
         body = report(summary=text)
-        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": share}]
+        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": str(share)}]
         return message([{"type": "thinking", "thinking": "done", "signature": "sig"}, call(SUBMIT, body, n)])
 
     return turn
@@ -159,7 +159,7 @@ def cite_gap(n: int, summary_number: bool = True) -> Turn:
 
 def compare(n: int) -> Turn:
     return lambda _: message([{"type": "thinking", "thinking": "start", "signature": "sig"},
-                              call("compare_period", {"start": None, "end": None}, n)])  # fmt: skip
+                              call("compare_period", {"start": "", "end": ""}, n)])  # fmt: skip
 
 
 @pytest.fixture
@@ -204,7 +204,7 @@ def test_an_untraced_number_gets_one_repair_turn(meter: CostMeter) -> None:
     def invented(params: dict[str, Any]) -> BetaMessage:
         share = last_result(params)["result"]["gap_share"]
         body = report(summary="The building wasted 987.6 kWh.")
-        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": share}]
+        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": str(share)}]
         return message([call(SUBMIT, body, 2)])
 
     def repaired(params: dict[str, Any]) -> BetaMessage:
@@ -212,7 +212,7 @@ def test_an_untraced_number_gets_one_repair_turn(meter: CostMeter) -> None:
         assert feedback["is_error"] and "987.6" in feedback["content"]
         share = json.loads(params["messages"][2]["content"][0]["content"])["result"]["gap_share"]
         body = report()
-        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": share}]
+        body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": str(share)}]
         return message([call(SUBMIT, body, 3)])
 
     answer, outcome, _ = run([compare(1), invented, repaired], meter)
@@ -241,7 +241,7 @@ def test_a_refusal_ends_the_case_as_an_abstention(meter: CostMeter) -> None:
 
 
 def test_the_report_must_come_alone(meter: CostMeter) -> None:
-    both = lambda _: message([call("compare_period", {"start": None, "end": None}, 1), call(SUBMIT, report(), 2)])  # noqa: E731
+    both = lambda _: message([call("compare_period", {"start": "", "end": ""}, 1), call(SUBMIT, report(), 2)])  # noqa: E731
 
     def resubmit(params: dict[str, Any]) -> BetaMessage:
         replies = params["messages"][-1]["content"]
@@ -271,7 +271,7 @@ def test_a_missing_meter_is_refused(meter: CostMeter) -> None:
 
 
 def test_a_fallback_mid_output_is_echoed_and_billed_per_model(meter: CostMeter) -> None:
-    period = {"start": None, "end": None}
+    period = {"start": "", "end": ""}
     switch = {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-5"},
               "trigger": {"type": "refusal", "category": "cyber"}}  # fmt: skip
     declined = [{"type": "thinking", "thinking": "a", "signature": "s1"}, call("load_profile", period, 1),
@@ -300,7 +300,7 @@ def test_the_one_call_candidates_cite_their_material(meter: CostMeter) -> None:
     assert [e["tool"] for e in material.values()][:3] == ["read_metadata", "list_drifts", "compare_period"]
     share = material["m3"]["result"]["gap_share"]
     body = report(summary=f"The gap is {abs(share) * 100:.0f} % of expected.")
-    body["hypotheses"][0]["evidence"] = [{"ref": "m3", "field": "result.gap_share", "value": share}]
+    body["hypotheses"][0]["evidence"] = [{"ref": "m3", "field": "result.gap_share", "value": str(share)}]
     answer, outcome, fake = run([lambda _: message([call(SUBMIT, body, 1)])], meter, kind="c3")
     assert outcome.reason == "report" and answer.top == "night_baseload" and outcome.tool_calls == 0
     assert [t["name"] for t in fake.messages.requests[0]["tools"]] == [SUBMIT]
@@ -336,23 +336,29 @@ def test_the_toolbox_explains_what_it_cannot_do() -> None:
     _, data = case_and_data()
     box = Toolbox(data, documents=False)
     with pytest.raises(ToolError, match="both start and end"):
-        box.run("compare_period", {"start": "2019-02-11", "end": None})
+        box.run("compare_period", {"start": "2019-02-11", "end": ""})
     with pytest.raises(ToolError, match="no tool named 'read_context'"):
-        box.run("read_context", {"start": None, "end": None})
+        box.run("read_context", {"start": "", "end": ""})
     with pytest.raises(ToolError, match="YYYY-MM-DD"):
         box.run("compare_period", {"start": "11/02/2019", "end": "2019-03-01"})
     june = data.request.model_copy(update={"period_start": date(2019, 6, 1), "period_end": date(2019, 6, 30)})
     late = CaseData(site=SITE, request=june, context=[])
     with pytest.raises(ToolError, match=r"cannot be analysed: .*readings stop"):
-        Toolbox(late, documents=True).run("compare_period", {"start": None, "end": None})
+        Toolbox(late, documents=True).run("compare_period", {"start": "", "end": ""})
     found = Toolbox(data, documents=True).run("search_context", {"query": "ventilation night", "k": 3})
     assert found["entries"][0]["source"] == "operator" and "data" in found["note"]
 
 
 # --- the guardrail ------------------------------------------------------------------------------------------------
 def test_numbers_leave_out_dates_times_and_years() -> None:
-    found = numbers_in("From 2019-02-11 07:00 in 2019, r3 shows 12 % more, about 1,234.5 kWh and a z of 3.")
-    assert [(c.value, c.decimals, c.percent) for c in found] == [(12, 0, True), (1234.5, 1, False), (3, 0, False)]
+    found = numbers_in("From 2019-02-11 in 2019, r3 shows 12 % more, about 1,234.5 kWh and a z of 3.", {2019}, {"r3"})
+    assert [(c.value, c.tolerance, c.percent) for c in found] == [
+        (12, 0.5, True),
+        (1234.5, 0.05, False),
+        (3, 0.5, False),
+    ]
+    assert [c.value for c in numbers_in("The ratio is 0,87 and r9 shows 07:30, until 5 pm.", refs={"r3"})] == [
+        7.5, 17, 0.87, 9]  # fmt: skip
 
 
 def test_a_number_is_traced_rounded_unsigned_or_as_a_percentage() -> None:
@@ -367,24 +373,24 @@ def test_evidence_must_match_its_field() -> None:
     assert lookup({"largest": [{"hour": 3}]}, "largest[0].hour") == 3
     results = {"r1": {"gap_share": -0.0812, "largest": [{"hour": 22}]}}
     body = report(summary="Use fell by 8 %.")
-    body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": -0.08},
-                                         {"ref": "r1", "field": "largest[0].hour", "value": 21},
-                                         {"ref": "r2", "field": "x", "value": 1}]  # fmt: skip
+    body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": "-0.08"},
+                                         {"ref": "r1", "field": "largest[0].hour", "value": "21"},
+                                         {"ref": "r2", "field": "x", "value": "1"}]  # fmt: skip
     problems = check(body, results, TZ).problems
-    assert any("r1.largest[0].hour is 22" in p for p in problems) and any(
+    assert any("r1.largest[0].hour is 22, not '21'" in p for p in problems) and any(
         "no result with ref 'r2'" in p for p in problems
     )
-    assert any("r1.gap_share is -0.0812, not -0.08" in p for p in problems)  # evidence copies the value exactly
-    body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": 0}]
-    assert any("not 0" in p for p in check(body, results, TZ).problems)  # 0 is not "anything from -0.5 to 0.5"
+    assert any("r1.gap_share is -0.0812, not '-0.08'" in p for p in problems)  # evidence copies the value exactly
+    body["hypotheses"][0]["evidence"] = [{"ref": "r1", "field": "gap_share", "value": "0"}]
+    assert any("not '0'" in p for p in check(body, results, TZ).problems)  # 0 is not "anything from -0.5 to 0.5"
 
 
 def test_a_diagnosis_ranks_distinct_causes_with_coherent_confidences() -> None:
     results = {"r1": {"gap_share": 0.1}}
-    evidence = [{"ref": "r1", "field": "gap_share", "value": 0.1}]
+    evidence = [{"ref": "r1", "field": "gap_share", "value": "0.1"}]
 
     def hyp(cause: str, p: float) -> dict[str, Any]:
-        return {"cause": cause, "confidence": p, "start": None, "end": None, "reasoning": "x", "evidence": evidence}
+        return {"cause": cause, "confidence": p, "start": "", "end": "", "reasoning": "x", "evidence": evidence}
 
     problems = check(report(hypotheses=[hyp("weather", 0.3), hyp("weather", 0.6)]), results, TZ).problems
     assert "each cause may appear once" in problems and any("highest first" in p for p in problems)
@@ -396,9 +402,15 @@ def test_a_diagnosis_ranks_distinct_causes_with_coherent_confidences() -> None:
 
 
 # --- what the review found ----------------------------------------------------------------------------------------
-REAL = {"r1": {"gap_kwh": 3605.2, "gap_share": 0.044, "days_above": 7, "mean_temp_c": -3.1},
-        "r2": {"base_kwh_per_hour": 90.3, "unoccupied_gap_share": 0.731}}  # fmt: skip
-CITE_R1 = [{"ref": "r1", "field": "gap_share", "value": 0.044}]
+REAL = {
+    "r1": {"period": "2019-01-31 to 2019-03-01", "reference_period": "2018-01-24 to 2019-01-23", "gap_kwh": 3605.2,
+           "gap_share": 0.044, "days_above": 7, "mean_temp_c": -3.1, "start_hour": 7.0, "stop_hour": 17.0,
+           "gap_vs_cold": {"value": 1.4, "standard_error": 0.21}, "overlaps_reference": False},
+    "r2": {"base_kwh_per_hour": 90.3, "unoccupied_gap_share": 0.731},
+    "d1": {"date": "2019-02-12 10:00", "source": "operator", "text": "Night shift reports the ventilation in wing "
+           "B ran all night."},
+}  # fmt: skip
+CITE_R1 = [{"ref": "r1", "field": "gap_share", "value": "0.044"}]
 
 
 def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, request: str = "") -> list[str]:
@@ -415,6 +427,20 @@ def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, reques
         "About .73 of the gap is at night.",  # a leading dot
         "Night load rose x12345 times.",  # glued to a letter
         "Unoccupied load is 73 % above expectation.",  # true, but in a result the report does not cite
+        # what the second review found: words that only look like dates, years nobody wrote, refs that do not exist
+        "An excess of 87 may come from the weekend.",
+        "There were 45 marked days above expectation.",
+        "On 66 separate nights the load stayed high.",
+        "A ratio of 0.87 may point to weekend operation.",
+        "Since March 12 4500 kWh were wasted.",
+        "The weekend load resulted in 2050 extra units of energy.",
+        "The meter was off after 1999 readings.",
+        "An excess of r950 kWh.",
+        "The load peaked at 9:45 every day.",
+        "Readings ran until 12.45.9999.",
+        "The heating slope rose 21 %.",  # 0.21 is a slope's standard error, not a share
+        "The ratio is 0,87 now.",  # a decimal comma
+        "It rose by 30 percentage points.",  # a percentage, not the plain 30
     ],
 )
 def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
@@ -427,6 +453,11 @@ def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
         "Since 04.03.2019 and from 11 February, in 2019, the gap was 4 % (3,605 kWh) over 7 days.",
         "At drammen-6441 the gap was 4 %.",  # the site's id comes from the request
         "From February 11, 2019 the gap stayed near 4.4 %; r1 shows it, at -3.1 °C on average.",
+        # what the second review found rejected
+        "Compared with 2018, early 2019 (Q1 2019, the 2018-2019 heating season, 2019-02) ran higher.",
+        "On 2-3 February the gap was about 3,600 kWh, or 3.6 MWh.",
+        "It runs 24/7 from 7 am to 5 pm, below 15 °C, as ISO 50001 asks.",
+        "Occupied hours start at 07:00 and stop at 17:00.",
     ],
 )
 def test_correct_reports_are_not_rejected(fine: str) -> None:
@@ -463,3 +494,41 @@ def test_a_server_error_before_any_output_is_not_charged(meter: CostMeter) -> No
     with pytest.raises(anthropic.APIStatusError):
         run([lambda _: overloaded], meter)  # type: ignore[list-item]
     assert meter.spent == 0 and meter.reserved == 0
+
+
+def test_document_excerpts_and_types_in_evidence() -> None:
+    body = report(summary="The gap was 4 %.")
+    excerpt = "the ventilation in wing B ran all night"
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "d1", "field": "text", "value": excerpt}]
+    assert check(body, REAL, TZ).problems == []
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "d1", "field": "text", "value": "wing B"}]
+    assert any("copy it exactly" in p for p in check(body, REAL, TZ).problems)  # too short to be an excerpt
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r1", "field": "overlaps_reference", "value": "0"}]
+    assert any("copy it exactly" in p for p in check(body, REAL, TZ).problems)  # 0 is not False
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r1", "field": "largest[²]", "value": "1"}]
+    assert any("no field" in p for p in check(body, REAL, TZ).problems)  # no crash on a digit that is not 0-9
+
+
+def test_one_call_candidates_are_traced_against_cited_material_only(meter: CostMeter) -> None:
+    _, data = case_and_data()
+    material = measures_material(data)
+    share = material["m3"]["result"]["gap_share"]
+    peak = max(v for v in material["m5"]["result"]["profiles"][0]["actual"] if v is not None)
+    body = report(summary=f"The load reaches {peak} kWh in an hour.")  # true, but only in m5, which is not cited
+    body["hypotheses"][0]["evidence"] = [{"ref": "m3", "field": "result.gap_share", "value": str(share)}]
+    _, outcome, _ = run([lambda _: message([call(SUBMIT, body, 1)]), lambda _: message([call(SUBMIT, body, 2)])],
+                        meter, kind="c3")  # fmt: skip
+    assert outcome.reason == "guardrail" and any(str(peak) in p for p in outcome.check.problems)
+
+
+def test_a_stream_that_ends_early_counts_its_worst_case(meter: CostMeter) -> None:
+    answer, outcome, _ = run([lambda _: message([{"type": "text", "text": "I will"}], stop=None)], meter)  # type: ignore[arg-type]
+    assert outcome.reason == "truncated" and answer.status == "abstain"
+    entries = [json.loads(line) for line in meter.ledger.read_text().splitlines()]
+    reserved = next(e["usd"] for e in entries if e["type"] == "reserve")
+    assert meter.spent == pytest.approx(reserved) and meter.reserved == 0
+
+
+def test_no_schema_uses_a_union_type() -> None:
+    text = json.dumps([s.input_schema for s in SPECS] + [REPORT_SCHEMA])
+    assert "anyOf" not in text and '"null"' not in text

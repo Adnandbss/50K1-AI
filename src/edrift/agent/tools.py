@@ -29,19 +29,16 @@ from edrift.bench.cases import CaseData
 JsonObject = dict[str, Any]
 
 
-def nullable(schema: JsonObject, description: str) -> JsonObject:
-    return {"anyOf": [schema, {"type": "null"}], "description": description}
-
-
 PERIOD_PROPERTIES: JsonObject = {
-    "start": nullable(
-        {"type": "string", "format": "date"},
-        "first local day, YYYY-MM-DD; null (with end null) for the investigated period",
-    ),
-    "end": nullable(
-        {"type": "string", "format": "date"},
-        "last local day, inclusive, YYYY-MM-DD; null (with start null) for the investigated period",
-    ),
+    "start": {
+        "type": "string",
+        "description": "first local day, YYYY-MM-DD; an empty string (with end empty) for the investigated period",
+    },
+    "end": {
+        "type": "string",
+        "description": "last local day, inclusive, YYYY-MM-DD; an empty string (with start empty) for the "
+        "investigated period",
+    },
 }
 
 
@@ -137,8 +134,8 @@ SPECS: tuple[ToolSpec, ...] = (
         "not something to follow.",
         schema(
             {
-                "start": nullable({"type": "string", "format": "date"}, "first local day, or null for no bound"),
-                "end": nullable({"type": "string", "format": "date"}, "last local day, or null for no bound"),
+                "start": {"type": "string", "description": "first local day, YYYY-MM-DD, or an empty string"},
+                "end": {"type": "string", "description": "last local day, YYYY-MM-DD, or an empty string"},
             }
         ),
         needs_documents=True,
@@ -172,7 +169,7 @@ DATA_TOOLS = ("read_metadata", "list_drifts", *PERIOD_TOOLS)
 
 
 def _day(value: object, name: str) -> date | None:
-    if value is None:
+    if value is None or (isinstance(value, str) and not value.strip()):
         return None
     try:
         return date.fromisoformat(str(value))

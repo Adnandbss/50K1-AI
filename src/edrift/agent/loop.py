@@ -77,7 +77,7 @@ class AgentConfig:
 @dataclass
 class Outcome:
     check: Check | None
-    reason: Literal["report", "guardrail", "no_report", "turn_limit", "refusal", "max_tokens"]
+    reason: Literal["report", "guardrail", "no_report", "turn_limit", "refusal", "max_tokens", "truncated"]
     usd: float = 0.0
     turns: int = 0
     tool_calls: int = 0
@@ -154,6 +154,10 @@ class Session:
         self.models: list[str] = []
         trace.write("start", label=label, config=cfg.__dict__, system=system, tools=self.tools)
 
+    def add_user(self, content: str | list[dict[str, Any]]) -> None:
+        self.messages.append({"role": "user", "content": content})
+        self.trace.write("user", content=content)
+
     def params(self) -> dict[str, Any]:
         params: dict[str, Any] = {
             "model": self.cfg.model,
@@ -204,7 +208,11 @@ class Session:
             self.meter.settle_unknown(reservation, f"{self.label} turn {turn}: {type(e).__name__}")
             raise
         seconds = time.monotonic() - started
-        usd = self.meter.settle_parts(reservation, parts, f"{self.label} turn {turn}")
+        if message.stop_reason is None:
+            # the stream ended before the message did: its usage is partial, so its worst case counts
+            usd = self.meter.settle_unknown(reservation, f"{self.label} turn {turn}: stream ended early")
+        else:
+            usd = self.meter.settle_parts(reservation, parts, f"{self.label} turn {turn}")
         self.usd += usd
         self.models.append(str(message.model))
         self.trace.write(
@@ -222,6 +230,7 @@ def investigate(
     system: str,
     tools: Sequence[Mapping[str, Any]],
     request: str,
+    question: str | None = None,
     execute: Executor | None,
     results: dict[str, object],
     tz: str,
@@ -230,9 +239,11 @@ def investigate(
     label: str,
 ) -> Outcome:
     """Run one investigation to its end. `results` holds the material already given (C0, C3) and receives every
-    tool result under its ref; `execute` runs an analysis tool (None: the only tool is submit_report)."""
+    tool result under its ref; `execute` runs an analysis tool (None: the only tool is submit_report). `question` is
+    the energy manager's question, whose figures (the site's id) a report may repeat; it defaults to `request`, the
+    first message, which for C0 and C3 also carries the material."""
     session = Session(client, cfg, system, tools, meter, trace, label)
-    session.messages.append({"role": "user", "content": request})
+    session.add_user(request)
     started = time.monotonic()
     nudged = repaired = False
     tool_calls = 0
@@ -250,6 +261,8 @@ def investigate(
     for turn in range(1, cfg.max_turns + 1):
         message = session.call(turn)
         session.messages.append({"role": "assistant", "content": echo(message.content)})
+        if message.stop_reason is None:
+            return done("truncated", turn)
         if message.stop_reason == "refusal":
             return done("refusal", turn)
         if message.stop_reason == "max_tokens":
@@ -259,7 +272,8 @@ def investigate(
             if nudged:
                 return done("no_report", turn)
             nudged = True
-            session.messages.append({"role": "user", "content": prompts.NUDGE})
+            last = turn + 1 == cfg.max_turns
+            session.add_user(f"{prompts.NUDGE} {prompts.LAST_TURN}" if last else prompts.NUDGE)
             continue
         replies: list[dict[str, Any]] = []
         for block in calls:
@@ -268,7 +282,7 @@ def investigate(
                     replies.append({"type": "tool_result", "tool_use_id": block.id, "is_error": True,
                                     "content": prompts.ALONE})  # fmt: skip
                     continue
-                last_check = check(block.input, results, tz, request)
+                last_check = check(block.input, results, tz, request if question is None else question)
                 trace.write("guardrail", turn=turn, ok=last_check.ok, problems=last_check.problems,
                             cited=last_check.cited, traced=last_check.traced)  # fmt: skip
                 if last_check.ok:
@@ -284,7 +298,7 @@ def investigate(
             replies.append(run_tool(execute, block, ref, results, trace, turn))
         if turn + 1 == cfg.max_turns:
             replies.append({"type": "text", "text": prompts.LAST_TURN})
-        session.messages.append({"role": "user", "content": replies})
+        session.add_user(replies)
     return done("turn_limit", cfg.max_turns)
 
 

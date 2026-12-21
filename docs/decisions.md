@@ -229,8 +229,20 @@ dev results, 54 of 99 invented percentages passed. It also rejected correct repo
 04.03.2019). Now: a year is skipped only after a word that says it is one; every other run of digits counts;
 evidence copies its value exactly; numbers are traced against the results the report cites and the request only; a
 percentage matches only a share, a change or a ratio. The chance rate is measured (`tools/measure_tracing.py`): with
-two typical results cited, 5 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
+two typical results cited, 6 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
 a test that must fail.
+
+**A second review, on Fable 5.2, found the regular expressions were still the wrong tool.** Removing "dates" before
+counting numbers swallowed real ones: "87 may come" (read as 87 May), "in 2050 units" (read as a year), "r950" (read
+as a ref), "Since March 12 4500 kWh" (4500 read as the year). C0 and C3 were traced against all the material in their
+first message rather than what they cited. And true sentences were rejected ("about 1,500 kWh", "early 2019", "2-3
+February", "24/7"). The extraction was rebuilt as a tokenizer that exempts only what it can validate: a date with a
+real day and month (month names capitalised, as English writes them), a year that occurs in the investigation's own
+dates, a ref that exists; times become hours, a decimal comma is read as one, round numbers are read at their
+significant figures. Each sentence from the review is a test. The same review found that a stream ending before its
+message was settled at its partial usage (now its worst case counts), that the strict schemas used 22 union-typed
+parameters (removed: "no value" is now an empty string, so no limit on unions can bite), and that the run script
+could neither survive a failed case nor resume (both fixed).
 
 **Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
 agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report

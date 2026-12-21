@@ -23,7 +23,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -31,7 +31,6 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ValidationError
 
-from edrift.agent.tools import nullable
 from edrift.bench.answer import Answer, Hypothesis
 from edrift.bench.faults import EXPLAINED, FAULTS, Cause
 
@@ -48,8 +47,9 @@ EVIDENCE_SCHEMA = {
         "ref": {"type": "string", "description": "the result's ref, e.g. r3"},
         "field": {"type": "string", "description": "path to one value in it, e.g. gap_share or largest[0].hour"},
         "value": {
-            "anyOf": [{"type": "number"}, {"type": "string"}, {"type": "boolean"}, {"type": "null"}],
-            "description": "the value at that path, as the result gives it",
+            "type": "string",
+            "description": "the value at that path, copied as the result gives it: 0.044, 7, true, null, or text (an "
+            "excerpt of 20 characters or more of a longer text is accepted)",
         },
     },
     "required": ["ref", "field", "value"],
@@ -73,10 +73,15 @@ REPORT_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "cause": CAUSE_SCHEMA,
                     "confidence": {"type": "number", "description": "your probability that this is the cause, 0 to 1"},
-                    "start": nullable(
-                        {"type": "string"}, "local date (YYYY-MM-DD) or time (YYYY-MM-DDTHH:MM) it started to show"
-                    ),
-                    "end": nullable({"type": "string"}, "when it stopped, if it stopped before the data end"),
+                    "start": {
+                        "type": "string",
+                        "description": "local date (YYYY-MM-DD) or time (YYYY-MM-DDTHH:MM) it started to show, or "
+                        "an empty string if not located",
+                    },
+                    "end": {
+                        "type": "string",
+                        "description": "when it stopped, if it stopped before the data end; otherwise an empty string",
+                    },
                     "reasoning": {"type": "string", "description": "why, in one to three sentences"},
                     "evidence": {"type": "array", "items": EVIDENCE_SCHEMA},
                 },
@@ -99,7 +104,10 @@ REPORT_SCHEMA: dict[str, Any] = {
             "items": {"type": "string"},
             "description": "what someone on site should check to confirm or rule out the first cause",
         },
-        "refusal_reason": nullable({"type": "string"}, "why the request cannot be answered; null unless refusing"),
+        "refusal_reason": {
+            "type": "string",
+            "description": "why the request cannot be answered; an empty string unless refusing",
+        },
     },
     "required": ["status", "summary", "hypotheses", "rejected", "site_checks", "refusal_reason"],
     "additionalProperties": False,
@@ -116,14 +124,14 @@ SUBMIT_TOOL = {
 class Evidence(BaseModel):
     ref: str
     field: str
-    value: float | str | bool | None
+    value: str
 
 
 class ReportHypothesis(BaseModel):
     cause: Cause
     confidence: float
-    start: str | None
-    end: str | None
+    start: str
+    end: str
     reasoning: str
     evidence: list[Evidence]
 
@@ -139,7 +147,7 @@ class Report(BaseModel):
     hypotheses: list[ReportHypothesis]
     rejected: list[Rejected]
     site_checks: list[str]
-    refusal_reason: str | None
+    refusal_reason: str
 
     def texts(self) -> Iterator[str]:
         yield self.summary
@@ -153,39 +161,108 @@ class Report(BaseModel):
 
 
 # --- numbers ----------------------------------------------------------------------------------------------------
-MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-NOT_DATA = re.compile(
-    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?"  # ISO dates and times
-    r"|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b"  # 04.03.2019, 4/3/19
-    r"|\b\d{1,2}:\d{2}\b"  # 07:00
-    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+{MONTH}(?:\s+\d{{4}})?"  # 11 February (2019)
-    rf"|\b{MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?"  # February 11(, 2019)
-    rf"|\b(?:in|since|until|before|after|during|through|year|winter|spring|summer|autumn|fall|{MONTH})\s+"
-    r"(?:19|20)\d{2}\b(?![.,]\d)(?!\s*(?:%|percent|k?wh|mwh|kw|hours?|h\b|days?))"  # a year, after a word that says so
-    r"|\b[rdm]\d{1,3}\b|\bCO2\b|\bm[23]\b",  # result refs (r3, d1, m10) and units
+# Month names are matched capitalised, as English writes them, so that "87 may come" stays a number.
+MONTH = (
+    r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b\.?"
+)
+DAY = r"(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?"
+YEAR = r"(?:19|20)\d{2}"
+DATES = [
+    re.compile(rf"\b{YEAR}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?:[T ]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?\b"),
+    re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:\d{4}|\d{2})\b"),  # 04.03.2019, 4/3/19
+    re.compile(rf"\b{DAY}(?:\s*[-–]\s*{DAY})?\s+{MONTH}"),  # 11 February, 2-3 February
+    re.compile(rf"\b{MONTH}\s+{DAY}\b(?![.,]\d)"),  # February 11
+]
+CONSTANTS = re.compile(r"\bCO2\b|/m[23]\b|\bm[23]\b|\bISO\s?50001\b|\b24/7\b|\b15\s?°\s?C\b|\bQ[1-4]\b")
+"""units, a standard's name, round-the-clock, the degree-day base the tools state (15 °C), quarters"""
+TIME = re.compile(r"\b([01]?\d|2[0-4]):([0-5]\d)\b|\b(1[0-2]|0?[1-9])\s?(am|pm)\b", re.IGNORECASE)
+NUMBER = re.compile(
+    r"(?<!\d)(\.\d+|\d+(?:[.,]\d+)*)"
+    r"(\s?(?:%|％|percentage points?\b|percent\b|pp\b))?(\s?MWh\b)?",
     re.IGNORECASE,
 )
-NUMBER = re.compile(r"(?<![\d.,])(?:(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?|(\.\d+))(\s?%|\s?percent\b)?")
 
 
 @dataclass(frozen=True)
 class Cited:
     text: str
     value: float
-    decimals: int
+    tolerance: float
     percent: bool
 
 
-def numbers_in(text: str) -> list[Cited]:
-    """The figures in a text. Left out: dates, times, a year written after a word that says it is one ("in 2019",
-    "February 2019"), result refs and two units (CO2, m2). Every other run of digits counts, glued to letters or not."""
-    text = NOT_DATA.sub(" ", text)
-    out = []
+def _parse(token: str) -> list[tuple[float, float]]:
+    """A number token as (value, tolerance) pairs: commas and dots read as thousands or decimal separators where
+    that is unambiguous, otherwise each part counts as its own number. A whole number ending in zeros is read at its
+    significant figures (about 1,500 for 1,482), within 5 % of it."""
+
+    def plain(whole: str, fraction: str = "") -> tuple[float, float]:
+        value = float(f"{whole or 0}.{fraction}" if fraction else whole)
+        if fraction:
+            return value, 0.5 * 10 ** -len(fraction)
+        zeros = len(whole) - len(whole.rstrip("0")) if whole.strip("0") else 0
+        return value, max(0.5, min(0.5 * 10**zeros, 0.05 * value))
+
+    if token.startswith("."):
+        return [plain("0", token[1:])]
+    if "," in token and "." in token:
+        whole, _, fraction = token.rpartition(".")
+        groups = whole.split(",")
+        if all(len(g) == 3 for g in groups[1:]) and "." not in whole:
+            return [plain("".join(groups), fraction)]
+    elif "," in token:
+        groups = token.split(",")
+        if all(len(g) == 3 for g in groups[1:]):
+            return [plain("".join(groups))]
+        if len(groups) == 2:
+            return [plain(groups[0], groups[1])]  # a decimal comma: 0,87
+    elif token.count(".") == 1:
+        whole, fraction = token.split(".")
+        return [plain(whole, fraction)]
+    elif "." in token:
+        groups = token.split(".")
+        if all(len(g) == 3 for g in groups[1:]):
+            return [plain("".join(groups))]
+    parts = re.split(r"[.,]", token)
+    return [plain(part) for part in parts if part]
+
+
+def numbers_in(text: str, years: Collection[int] = (), refs: Collection[str] = ()) -> list[Cited]:
+    """The figures in a text. Left out: valid dates (ISO, 04.03.2019, 11 February, 2-3 February), a year that is
+    one of the investigation's years, refs of results that exist, and a few constants (units, ISO 50001, 24/7, the
+    15 °C degree-day base, quarters). Times count as hours (07:30 as 7.5, 5 pm as 17). Every other run of digits
+    counts, glued to letters or not."""
+    out: list[Cited] = []
+    for pattern in DATES:
+        text = pattern.sub(" ", text)
+    text = CONSTANTS.sub(" ", text)
+    text = re.sub(r"\b[rdm]\d{1,3}\b", lambda m: " " if m.group(0) in refs else m.group(0), text)
+    text = re.sub(
+        rf"\b{YEAR}\b(?![.,]\d)(?!\s?(?:%|percent))", lambda m: " " if int(m.group(0)) in years else m.group(0), text
+    )
+
+    def hours(m: re.Match[str]) -> str:
+        if m.group(1) is not None:
+            value, tolerance = int(m.group(1)) + int(m.group(2)) / 60, 1 / 120
+        else:
+            value = int(m.group(3)) % 12 + (12 if m.group(4).lower() == "pm" else 0)
+            tolerance = 0.5
+        out.append(Cited(m.group(0), value, tolerance, False))
+        return " "
+
+    text = TIME.sub(hours, text)
     for m in NUMBER.finditer(text):
-        whole, fraction, bare, percent = m.group(1) or "0", m.group(2) or m.group(3) or "", m.group(3), m.group(4)
-        value = float(whole.replace(",", "") + fraction) if not bare else float("0" + bare)
-        out.append(Cited(m.group(0).strip(), value, max(0, len(fraction) - 1), percent is not None))
+        percent, mwh = m.group(2) is not None, m.group(3) is not None
+        for value, tolerance in _parse(m.group(1)):
+            scale = 1000.0 if mwh else 1.0
+            out.append(Cited(m.group(0).strip(), value * scale, tolerance * scale, percent))
     return out
+
+
+def years_in(*texts: str) -> set[int]:
+    """The years of the dates written in these texts: a year alone counts as a date only if it is one of these."""
+    return {int(y) for text in texts for y in re.findall(rf"\b({YEAR})-\d{{2}}\b", text)}
 
 
 def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
@@ -200,8 +277,9 @@ def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
         yield key, obj
 
 
-RELATIVE = re.compile(r"share|change|ratio|error")
-"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %)"""
+RELATIVE = re.compile(r"share|change|ratio|daily_error")
+"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %); a slope's standard
+error is not one, a share's is"""
 
 
 @dataclass(frozen=True)
@@ -214,34 +292,54 @@ def corpus(results: Iterable[object], request: str = "") -> list[Known]:
     """Every number in the given results: numeric values, and figures inside text (a document, an error message);
     and the figures of the request itself (the site's id). Figures in text keep the percentage they were written
     with; a numeric field may be read as a percentage only if it holds a relative value."""
-    out = [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(request)]
-    for key, leaf in leaves(list(results)):
+    chosen = list(results)
+    strings = [request] + [str(leaf) for _, leaf in leaves(chosen) if isinstance(leaf, str)]
+    years = years_in(*strings)
+
+    def from_text(text: str) -> list[Known]:
+        return [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(text, years)]
+
+    out = from_text(request)
+    for key, leaf in leaves(chosen):
         if isinstance(leaf, bool) or leaf is None:
             continue
         if isinstance(leaf, int | float):
             if math.isfinite(leaf):
                 out.append(Known(abs(float(leaf)), bool(RELATIVE.search(key))))
         elif isinstance(leaf, str):
-            out += [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(leaf)]
+            out += from_text(leaf)
     return out
 
 
 def traced(cited: Cited, known: list[Known]) -> bool:
     """A plain number matches a known value as written or rounded; a percentage matches only a relative value (a
     share, a change, a ratio, or a figure written as a percentage), times 100."""
-    tolerance = 0.5 * 10**-cited.decimals + 1e-9
+    tolerance = cited.tolerance + 1e-9
     if cited.percent:
         return any(k.relative and abs(100 * k.value - cited.value) <= tolerance for k in known)
     return any(abs(k.value - cited.value) <= tolerance for k in known)
 
 
-def _same(cited: object, actual: object) -> bool:
-    """Evidence must copy the value: numbers equal (to float noise), text equal but for case and spaces."""
-    if isinstance(actual, bool) or isinstance(cited, bool) or actual is None or cited is None:
-        return cited == actual
-    if isinstance(actual, int | float) and isinstance(cited, int | float):
-        return abs(float(cited) - float(actual)) <= 1e-9 * max(1.0, abs(float(actual)))
-    return str(cited).strip().casefold() == str(actual).strip().casefold()
+def _normal(text: str) -> str:
+    return " ".join(text.casefold().split()).strip(" .;:,")
+
+
+def _same(cited: str, actual: object) -> bool:
+    """Evidence must copy the value: a number equal to float noise, true or false, null, or the text (an excerpt of
+    20 characters or more of a longer text counts)."""
+    cited = cited.strip()
+    if isinstance(actual, bool):
+        return cited.casefold() == str(actual).casefold()
+    if actual is None:
+        return cited.casefold() in ("null", "none", "")
+    if isinstance(actual, int | float):
+        try:
+            number = float(cited)
+        except ValueError:
+            return False
+        return abs(number - float(actual)) <= 1e-9 * max(1.0, abs(float(actual)))
+    whole, part = _normal(str(actual)), _normal(cited)
+    return part == whole or (len(part) >= 20 and part in whole)
 
 
 PATH = re.compile(r"[^.\[\]]+")
@@ -253,7 +351,7 @@ def lookup(result: object, path: str) -> object:
     for part in PATH.findall(path):
         if isinstance(node, Mapping) and part in node:
             node = node[part]
-        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        elif isinstance(node, list) and part.isascii() and part.isdigit() and int(part) < len(node):
             node = node[int(part)]
         else:
             raise KeyError(part)
@@ -291,7 +389,8 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
     problems: list[str] = []
     refs = {e.ref for h in report.hypotheses for e in h.evidence if e.ref in results}
     known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
-    cited = [c for text in report.texts() for c in numbers_in(text)]
+    years = years_in(request, *(str(leaf) for _, leaf in leaves(list(results.values())) if isinstance(leaf, str)))
+    cited = [c for text in report.texts() for c in numbers_in(text, years, set(results))]
     untraced = [c.text for c in cited if not traced(c, known)]
     if untraced:
         where = "the results this report cites as evidence" if refs else "any result"

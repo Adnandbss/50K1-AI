@@ -14,15 +14,15 @@ from pathlib import Path
 
 import numpy as np
 
-from edrift.agent.report import Cited, corpus, traced
+from edrift.agent.report import Cited, corpus, numbers_in, traced
 from edrift.bench.candidates.llm import measures_material
 from edrift.bench.cases import Case, Host, host, materialize
 
 ROOT = Path(__file__).resolve().parents[1]
-INVENTED = {
-    "whole percentages 1-99": [Cited(f"{v} %", v, 0, True) for v in range(1, 100)],
-    "integers 1-500": [Cited(str(v), v, 0, False) for v in range(1, 501)],
-    "one-decimal values 0.1-50.0": [Cited(f"{v / 10:.1f}", v / 10, 1, False) for v in range(1, 501)],
+INVENTED: dict[str, list[Cited]] = {
+    "whole percentages 1-99": [numbers_in(f"{v} %")[0] for v in range(1, 100)],
+    "integers 1-500": [numbers_in(str(v))[0] for v in range(1, 501)],
+    "one-decimal values 0.1-50.0": [numbers_in(f"{v / 10:.1f}")[0] for v in range(1, 501)],
 }
 SCOPES = {
     "compare_period": ["compare_period"],

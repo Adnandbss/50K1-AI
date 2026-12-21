@@ -3,12 +3,16 @@
     uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --dry-run
     uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --max-usd 1
 
---dry-run calls nothing: it builds each case's first request and prints its size and the worst-case cost of one
-call, to size a run before paying for it. A paid run needs credentials (`ant auth login`, or ANTHROPIC_API_KEY);
-it stops before a case once this run has spent --max-usd, and every call still goes through the ledger's 100 USD
-cap. The dev split is the default; the test split is for the final evaluation (phase 4) and needs --final.
+--dry-run calls nothing: it builds each case's first request and prints its size and what the meter will reserve
+for the first call (the same estimate and worst case the loop uses), to size a run before paying for it. A paid run
+needs credentials (`ant auth login`, or ANTHROPIC_API_KEY); it stops before a case once this run has spent --max-usd,
+and every call still goes through the ledger's 100 USD cap. The dev split is the default; the test split is for the
+final evaluation (phase 4) and needs --final.
 
-Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl.
+Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl. A case
+that fails (an API error after the SDK's retries, a bug) is written to errors.jsonl and the run goes on; the budget
+cap stops it. An existing run is never overwritten by accident: --resume runs only the cases it has no answer for
+(failed cases included), --overwrite starts it again.
 """
 
 from __future__ import annotations
@@ -24,16 +28,15 @@ from typing import cast, get_args
 import anthropic
 
 from edrift.agent import prompts
-from edrift.agent.loop import FALLBACKS, AgentConfig, Effort
+from edrift.agent.loop import CHARS_PER_TOKEN, FALLBACKS, AgentConfig, Effort
 from edrift.agent.report import SUBMIT_TOOL
 from edrift.agent.tools import Toolbox
 from edrift.bench.candidates.llm import NAMES, Kind, documents_material, measures_material, run_case
 from edrift.bench.cases import Case, Host, host, materialize
-from edrift.bench.cost import CostMeter, price_of
+from edrift.bench.cost import BudgetExceeded, CostMeter, price_of, worst_case
 from edrift.bench.score import score_all, summary
 
 ROOT = Path(__file__).resolve().parents[1]
-CHARS_PER_TOKEN = 3.5
 
 
 def load(split: str) -> list[Case]:
@@ -69,6 +72,8 @@ def main() -> None:
     parser.add_argument("--max-turns", type=int, default=12)
     parser.add_argument("--run", default=None, help="run name (default: candidate_model_effort_split)")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--resume", action="store_true", help="run only the cases this run has no answer for")
+    parser.add_argument("--overwrite", action="store_true", help="discard this run's answers and start again")
     args = parser.parse_args()
     if args.split == "test" and not args.final:
         sys.exit("the test split is for the final evaluation (phase 4): add --final to run on it")
@@ -85,20 +90,28 @@ def main() -> None:
     hosts: dict[str, Host] = {}
 
     if args.dry_run:
-        p = price_of(args.model)
+        fallbacks = FALLBACKS.get(args.model, ())
         for case in cases:
             data = materialize(case, hosts.setdefault(case.building, host(case.building)))
-            tokens = first_request_chars(kind, case, data) / CHARS_PER_TOKEN
-            worst = (tokens * p.input * 2 + cfg.max_tokens * p.output) / 1e6
-            fallback = " (plus a fallback rerun if one happens)" if FALLBACKS.get(args.model) else ""
-            print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,.0f} tokens, "
-                  f"worst case of one call {worst:.3f} USD{fallback}")  # fmt: skip
+            tokens = first_request_chars(kind, case, data) // CHARS_PER_TOKEN
+            reserved = worst_case(args.model, tokens, cfg.max_tokens, fallbacks)
+            print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,} tokens; the meter reserves "
+                  f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
+    answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
+    answered: set[str] = set()
+    if answers_file.is_file() and answers_file.read_text().strip():
+        if args.overwrite:
+            answers_file.write_text("", encoding="utf-8")
+        elif args.resume:
+            answered = {json.loads(line)["case_id"] for line in answers_file.read_text().splitlines() if line}
+        else:
+            sys.exit(f"run {run} already has answers: add --resume to finish it, or --overwrite to start again")
+    cases = [c for c in cases if c.case_id not in answered]
     client = anthropic.Anthropic(max_retries=4)
     meter = CostMeter()
     out.mkdir(parents=True, exist_ok=True)
-    (out / "answers.jsonl").write_text("", encoding="utf-8")  # a rerun under the same name replaces the answers
     spent_before = meter.spent
     answers, outcomes, done = [], [], []
     for case in cases:
@@ -106,11 +119,20 @@ def main() -> None:
             print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
             break
         data = materialize(case, hosts.setdefault(case.building, host(case.building)))
-        answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
+        try:
+            answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
+        except BudgetExceeded as e:
+            print(f"stopping: {e}")
+            break
+        except Exception as e:  # recorded, and rerun by --resume
+            with errors_file.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n")
+            print(f"{case.case_id} failed: {type(e).__name__}: {e}")
+            continue
         answers.append(answer)
         outcomes.append(outcome)
         done.append(case)
-        with (out / "answers.jsonl").open("a", encoding="utf-8") as f:
+        with answers_file.open("a", encoding="utf-8") as f:
             f.write(answer.model_dump_json() + "\n")
         top = answer.top or answer.status
         print(f"{case.case_id} expected {case.expected:19s} got {top:19s} ({outcome.reason}) "

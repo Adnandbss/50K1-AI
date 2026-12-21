@@ -13,7 +13,7 @@ Prices are per million tokens, from Anthropic's model price table as listed in t
 fallback models' cache reads), the full input price is charged. A model without a price is refused.
 
 Server-side fallbacks: when a model declines a request for policy reasons, the API can rerun it on another model in
-the same call, billed at that model's prices. A call that may fall back reserves its worst case on both models, and
+the same call, billed at that model's prices. A call that may fall back reserves its worst case on every model, and
 settles each attempt the API reports (`usage.iterations`) at its own model's prices. The API tries the fallbacks in
 order, so the reservation covers a rerun on each of them.
 """
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import re
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -77,9 +78,22 @@ class Reservation:
 
 
 def price_of(model: str) -> Price:
-    if model not in PRICES:
+    """A model's price; a dated id (claude-opus-5-20260101) is priced as its alias."""
+    name = re.sub(r"-\d{8}$", "", model)
+    if name not in PRICES:
         raise BudgetExceeded(f"no price for {model!r}: refusing to call a model whose cost cannot be counted")
-    return PRICES[model]
+    return PRICES[name]
+
+
+def worst_case(model: str, max_input_tokens: int, max_output_tokens: int, fallbacks: Sequence[str] = ()) -> float:
+    """The most a call can cost: all input as one-hour cache writes plus all the output allowed, on the requested
+    model and, when it may fall back, once more on each fallback model (the API tries them in order)."""
+
+    def on(name: str) -> float:
+        p = price_of(name)
+        return (max_input_tokens * p.input * CACHE_WRITE_1H + max_output_tokens * p.output) / 1e6
+
+    return on(model) + sum(on(f) for f in fallbacks)
 
 
 def cost(model: str, usage: Usage) -> float:
@@ -139,12 +153,7 @@ class CostMeter:
     ) -> Reservation:
         """Reserve the worst case of a call before making it; raise if it could pass the cap. With fallbacks, the
         API tries them in order until one accepts, so the worst case is the call on `model` plus one rerun on each."""
-
-        def worst_on(name: str) -> float:
-            p = price_of(name)
-            return (max_input_tokens * p.input * CACHE_WRITE_1H + max_output_tokens * p.output) / 1e6
-
-        worst = worst_on(model) + sum(worst_on(f) for f in fallbacks)
+        worst = worst_case(model, max_input_tokens, max_output_tokens, fallbacks)
         with self._locked():
             spent, reserved = self._totals()
             if spent + reserved + worst > self.cap:

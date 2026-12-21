@@ -22,8 +22,10 @@ Twelve tools, all thin wrappers over `edrift.analysis`: `read_metadata`, `list_d
 `meter_checks`, `read_context`, `search_context`. Each description says what the tool returns and when to call it.
 
 - **Strict schemas.** Every tool is declared with `strict: true`: the API guarantees the input matches the schema
-  (every field present, no extra field). The dispatcher still checks the values (a date that does not parse, a start
-  without an end) and answers with an error, never a crash.
+  (every field present, no extra field). No schema uses a union type (a value that may be a string or null): "no
+  value" is an empty string, so the request stays clear of any limit on union-typed strict parameters. The
+  dispatcher still checks the values (a date that does not parse, a start without an end) and answers with an
+  error, never a crash.
 - **One workspace per investigation.** The `Toolbox` builds the case's `Workspace` once: the meter, the requested
   period, and the reference model fitted on the twelve months before. Every call runs on it.
 - **Errors are information.** A request the data cannot answer (a meter the site does not have, a period after the
@@ -41,13 +43,14 @@ is visible in one function (`investigate` in `loop.py`). Each turn:
 
 1. **Reserve the cost.** Before the call, `CostMeter.reserve` books the worst case: every input token priced as a
    one-hour cache write, plus `max_tokens` of output, plus a rerun on each fallback model (the API tries them in
-   order). If spent + open reservations + this one would pass 100 USD, the call is refused. The ledger is a file with a lock, shared by every
-   process, so parallel runs cannot overspend together.
+   order). If spent + open reservations + this one would pass 100 USD, the call is refused. The ledger is a file
+   with a lock, shared by every process, so parallel runs cannot overspend together.
 2. **Call the model, streaming.** `client.beta.messages.stream(...)` with the SDK assembling the final message.
    Streaming avoids HTTP timeouts on long thinking turns.
 3. **Settle the cost** at the real price, from the usage the API reports, per attempt and per model. An error status
    before any output (an overload, after the SDK's retries) bills nothing and releases the reservation; any other
-   failure counts the whole reservation as spent, so the meter can overstate spending but not understate it.
+   failure, and a stream that ends before the message does (its usage is partial), counts the whole reservation as
+   spent, so the meter can overstate spending but not understate it.
 4. **Append the reply.** The reply goes back into the history as it came, thinking blocks included, with one
    exception the API requires: after a fallback in the middle of a reply, the declined model's thinking and tool
    calls before the `fallback` block are left out (the block itself stays, and only the tool calls after it run).
@@ -79,9 +82,10 @@ turns off the server's validation of them; the inputs here are a few dates, so s
 | a report that passes the guardrail | the answer |
 | a report that fails, then fails again after one repair turn | abstention |
 | a turn without a report, then a second one after a reminder | abstention |
-| the twelfth turn without a report (the eleventh carries a warning) | abstention |
+| the twelfth turn without a report (the request for it carries a warning) | abstention |
 | a refusal by the model (after any fallback) | abstention |
 | output cut by `max_tokens` | abstention |
+| a stream that ends before the message does | abstention |
 
 The report must come alone: if the model calls `submit_report` alongside other tools, it is told to call it again on
 its own, and that does not use up its repair turn.
@@ -95,12 +99,17 @@ and why, and what to check on site.
 Before the report is accepted, `report.check` verifies, in code:
 
 - **Evidence.** Each item names a ref that exists, a field of that result (`gap_share`, `largest[0].hour`), and the
-  value found there, copied exactly. An error message is not evidence for a cause.
+  value found there, copied exactly (a number to float precision; for a text, an excerpt of 20 characters or more
+  counts). An error message is not evidence for a cause.
 - **Numbers.** Every number in the report's text is found in the results the report cites as evidence, or in the
-  request (the site's id): as written, rounded or without its sign; a percentage only as a share, a change or a
-  ratio times 100. Dates (2019-03-04, 04.03.2019, 4 March), times, a year written after a word that says it is one
-  ("in 2019"), result refs and two units (CO2, m2) are not counted; every other run of digits is, glued to a letter
-  or not. This is rule R2 of the criteria: 100 % of the numbers in a delivered answer must be traced.
+  energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
+  at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
+  share, a change or a ratio times 100. Times count as hours (07:30 as 7.5, 5 pm as 17). Not counted: valid dates
+  (2019-03-04, 2019-02, 04.03.2019, 11 February, 2-3 February, with month names capitalised as English writes them,
+  so "87 may come" still counts 87), a year that appears in the investigation's dates, refs of results that exist,
+  and a few constants (CO2, m2, ISO 50001, 24/7, the 15 °C degree-day base the tools state, Q1 to Q4). Every other
+  run of digits counts, glued to a letter or not, and a decimal comma (0,87) is read as one. This is rule R2 of the
+  criteria: 100 % of the numbers in a delivered answer must be traced.
 - **Coherence.** One to five distinct causes, confidences between 0 and 1, highest first, adding up to at most 1; the
   first cause cites evidence; dates parse and end does not come before start; a refusal says why.
 
@@ -114,12 +123,15 @@ measures how often, on 20 dev cases, with invented numbers:
 | Results cited | Whole percentages 1-99 | Integers 1-500 | One-decimal values 0.1-50.0 |
 |---|---|---|---|
 | compare_period | 3 % | 1 % | 1 % |
-| compare_period and gap_by_hour | 5 % | 4 % | 11 % |
-| all ten data tools | 15 % | 15 % | 22 % |
+| compare_period and gap_by_hour | 6 % | 4 % | 11 % |
+| all ten data tools | 14 % | 17 % | 22 % |
 
-The first version traced numbers against every result and read any value as a possible percentage; the review
-found that more than half of invented percentages passed. The evidence list, which ties a value to one field of one
-result, remains the stronger check.
+An abstention or a refusal that cites nothing is traced against all results (the last row). The first version
+traced numbers against every result and read any value as a possible percentage; the first review found that more
+than half of invented percentages passed. The second review found ordinary sentences that slipped through ("an
+excess of 87 may come", "in 2050 units", a ref that does not exist) and true ones that were rejected ("about 1,500
+kWh", "early 2019"); each is now a test. The evidence list, which ties a value to one field of one result, remains
+the stronger check.
 
 ## 6. The other model candidates
 
@@ -130,12 +142,13 @@ The same loop, tools and guardrail serve the comparison candidates of the criter
   `submit_report`. It measures what a single call does with the same measures the agent can ask for.
 - **C4** is the agent without the two document tools; **C5** is the full agent.
 
-C0 and C3 are "one call", plus one repair or reminder turn if needed.
+C0 and C3 are "one call", plus one repair or reminder turn if needed. Their reports are traced against the material
+they cite and the question, not against all the material in their first message.
 
 ## 7. Traces
 
 Every investigation writes `runs/agent/<run>/traces/<case>.jsonl`: the system prompt and tools once, then every
-response (content with the thinking summaries, stop reason, usage, cost, time), every tool call (input, result or
+message sent (the request, results, reminders), every response (content with the thinking summaries, stop reason, usage, cost, time), every tool call (input, result or
 error, time), every guardrail verdict, and how it ended. Failures are classified from these files without calling
 the model again (`docs/failures.md`, after the dev runs).
 
@@ -145,10 +158,13 @@ the model again (`docs/failures.md`, after the dev runs).
 uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --dry-run
 ```
 
-The dry run calls nothing: it sizes each case's first request and its worst-case cost. A paid run needs
-credentials (`ant auth login`, or `ANTHROPIC_API_KEY`) and stops once it has spent `--max-usd`. The test split
-refuses to run without `--final`.
+The dry run calls nothing: it sizes each case's first request and prints what the meter will reserve for the first
+call (for Opus, about 2.4 USD: the worst case on Opus 5.5 and on both fallback models; real calls cost far less). A
+paid run needs credentials (`ant auth login`, or `ANTHROPIC_API_KEY`) and stops once it has spent `--max-usd`. A case
+that fails is written to `errors.jsonl` and the run goes on; `--resume` reruns only the cases without an answer, and
+an existing run is never overwritten without `--overwrite`. The test split refuses to run without `--final`.
 
 The tests (`tests/agent/test_agent.py`) run the loop against a scripted fake client that returns real SDK message
 objects: an accepted report, a repair, a second rejection, a missing report, a refusal, a trap, a fallback in the
-middle of a reply, the turn limit. CI never calls the API.
+middle of a reply, a stream that ends early, an overload, the turn limit; and every guardrail bypass the two reviews
+found, as a case that must fail. CI never calls the API.
