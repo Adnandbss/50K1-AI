@@ -49,10 +49,10 @@ compare the agent with strong baselines that use no language model, publish what
   | Candidate | Sees | Top-1 | Top-3 | False causes |
   |---|---|---|---|---|
   | C1 rules | meter data | 67 % | 80 % | 25 % |
-  | C2 gradient boosting | meter data | 80 % | 90 % | 10 % |
-  | C2T, train-only variant | meter data and documents | 70 % | 90 % | 35 % |
+  | C2 gradient boosting | meter data | 77 % | 95 % | 20 % |
+  | C2T, train-only variant | meter data and documents | 65 % | 92 % | 45 % |
 
-  The agent will need at least about 90 % on the test split (C2 plus 10 points; C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
+  The agent will need at least about 87 % on the test split (C2 plus 10 points; C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
   the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
   the test run it learns from train and dev, where it reads unseen phrasing (44 % top-1 on words alone in the audit),
   and its test score cannot be previewed on dev.
@@ -62,9 +62,10 @@ compare the agent with strong baselines that use no language model, publish what
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
 **Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and is being tuned on dev.
-On the 60 dev cases it is right on 77 % with Claude Sonnet 5.5 and on 65 % with Claude Opus 5.5, the model the
-decision rests on; the best baseline (C2) is at 80 %, and the agent needs 10 points more than that. Nothing has been run on the test split. Next: a second
-tuning round on dev, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with
+On the 60 dev cases it is right on 77 % with Claude Sonnet 5.5, level with the best baseline (C2, 77 %), and on 65 %
+with Claude Opus 5.5, the model the decision rests on; it needs about 87 %. It blames a fault that is not there on
+10 % and 5 % of the cases where nothing is wrong, C2 on 20 %. Nothing has been run on the test split. Next: the end of
+tuning on dev, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with
 practising energy managers (7). Nothing here is claimed beyond what is tested.
 
 ## How this was built
@@ -87,7 +88,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-206 tests, ruff and pyright (with pandas-stubs) on every push.
+205 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 

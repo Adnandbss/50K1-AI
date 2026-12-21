@@ -1,51 +1,83 @@
 {
-  "rule": "criteria addendum 7: first train cases in file order",
-  "small_faults": [
-    "train-012",
-    "train-018",
-    "train-020",
-    "train-022",
-    "train-023",
-    "train-029",
-    "train-047",
-    "train-068",
-    "train-069",
-    "train-072",
-    "train-079",
-    "train-086",
-    "train-092",
-    "train-094",
-    "train-098",
-    "train-102"
-  ],
-  "weather": [
-    "train-000",
-    "train-007",
-    "train-015",
-    "train-019",
-    "train-027",
-    "train-065",
-    "train-070",
-    "train-075"
-  ],
-  "no_fault": [
-    "train-001",
-    "train-003",
-    "train-013",
-    "train-016",
-    "train-017",
-    "train-024",
-    "train-042",
-    "train-044"
-  ],
-  "heating": [
-    "train-006",
-    "train-008",
-    "train-033",
-    "train-034",
-    "train-035",
-    "train-051",
-    "train-054",
-    "train-116"
-  ]
+  "rule": "criteria addendum 7: train cases in file order",
+  "first": {
+    "small_faults": [
+      "train-018",
+      "train-020",
+      "train-023",
+      "train-029",
+      "train-069",
+      "train-072",
+      "train-079",
+      "train-086",
+      "train-012",
+      "train-022",
+      "train-047",
+      "train-068",
+      "train-128",
+      "train-150",
+      "train-193",
+      "train-236"
+    ],
+    "weather": [
+      "train-000",
+      "train-007",
+      "train-015",
+      "train-019",
+      "train-027",
+      "train-065",
+      "train-070",
+      "train-075"
+    ],
+    "no_fault": [
+      "train-001",
+      "train-003",
+      "train-013",
+      "train-016",
+      "train-017",
+      "train-024",
+      "train-042",
+      "train-044"
+    ]
+  },
+  "second": {
+    "small_faults": [
+      "train-092",
+      "train-094",
+      "train-098",
+      "train-102",
+      "train-105",
+      "train-113",
+      "train-141",
+      "train-144",
+      "train-159",
+      "train-174",
+      "train-175",
+      "train-182",
+      "train-196",
+      "train-199",
+      "train-212",
+      "train-243"
+    ],
+    "weather": [
+      "train-104",
+      "train-120",
+      "train-122",
+      "train-136",
+      "train-145",
+      "train-166",
+      "train-184",
+      "train-195"
+    ],
+    "no_fault": [
+      "train-046",
+      "train-050",
+      "train-052",
+      "train-056",
+      "train-071",
+      "train-076",
+      "train-078",
+      "train-101"
+    ]
+  }
 }

@@ -308,25 +308,24 @@ dev `1bc469b23904…`, test `e57d7551abdf…`.
   of the 36 weather and no-fault test cases and 40 of the 108 faults and closures. The chance rates quoted in
   addendum 4 move by a point at most; the walkthrough has the current table.
 
-## Addendum 7 (2026-12-21): one more measure, for everyone, and how tuning ends
+## Addendum 7 (2026-12-21): how tuning ends
 
-Written after the agent's two full dev runs on the cases of addendum 6 (Sonnet 5.5 77 %, Opus 5.5 65 %) and before any
-further run. Nothing has been run on the test split.
+Written after the agent's two full dev runs on the cases of addendum 6 (Sonnet 5.5 77 %, Opus 5.5 65 %), revised after a
+review, and before any further run. Nothing has been run on the test split.
 
-- **A new measure in the weather tool.** Over a few winter weeks the growth of the gap with cold is as uncertain as it is
-  large, so heating faults read as step changes. The tool now also says which simple shape explains the daily gap best:
-  a constant amount, a share of the expected load, or an amount per degree-day. Chosen on train: the cold comes first
-  for 16 of 30 heating faults, 2 of 30 step changes, and 6 of 30 if those steps are remade as constant power, which
-  is closer to real equipment. Part of the clue therefore comes from the injector, which makes steps in proportion to
-  the load.
-- **C2 and C2T get it too**, since they read the measures the agent reads. On dev C2 goes from 77 to 80 % top-1, its false
-  causes from 20 to 10 %, and C2T train-only from 65 to 70 %. C1's rules do not use it. If the test split resembles
-  dev, R1 now asks the agent for about 90 %.
-- **The prompt** now says that a small total can hide a fault confined to a few hours or days, and asks to look at where
-  the gap sits before settling on weather or no fault. It states no threshold of addendum 6 and no month.
-- **Tuning ends here.** Both changes are first tried, with Opus 5.5 at medium effort, on 40 train cases listed in
-  `benchmark/tuning_check.json`, picked by rule: the first 16 consumption faults under 5 % of energy, the first 8
-  weather and 8 no-fault cases, and the first 8 heating faults of 5 % or more. They pass if at least 8 of the 16
-  small faults are named and at most 3 of the 16 others are blamed on a fault. If they do not, one revision is
-  allowed. Then one last full dev run; after it, the prompt and the tools are frozen, whatever it gives, and the test
-  split is run once.
+- **What changes in the agent**: the prompt only. It says that a small total can hide a fault confined to a few hours or
+  days, and asks to look at where the gap sits before settling on weather or no fault. It gives a steeper heating
+  curve or more heat lost, instead of a raised set point, as examples of a load that grows faster with cold: a raised
+  set point mostly adds a constant amount. It states no threshold of addendum 6 and no month. The tools, the measures
+  and the baselines are unchanged.
+- **The check comes first**, on 32 train cases (`benchmark/tuning_check.json`, list "first"), with the full agent, documents
+  included (C5), on Opus 5.5 at medium effort. They are picked by rule, in file order: the first 8 schedule shifts and
+  the first 8 other consumption faults under 5 % of energy, and the first 8 weather and 8 no-fault cases. (Small
+  faults are mostly schedule shifts: 33 of the 42 in train.) It passes if the right cause is ranked **first** for at
+  least 8 of the 16 small faults, and a fault is ranked first for at most 2 of the 16 others. On dev, Opus had 3 of 12
+  and 1 of 20 (closures included).
+- **If it fails**, one revision of the prompt is allowed, tried once on 32 other train cases (list "second") with the same
+  pass mark (its small faults are 15 schedule shifts and 1 weekend operation, as train has few others left). If that
+  fails too, the prompt goes back to the one the two dev runs used.
+- **Then one last full dev run** with Opus 5.5, unless the prompt went back. After it, the prompt, the tools, the measures and
+  the settings are frozen, whatever it gives, and the test split is run once.

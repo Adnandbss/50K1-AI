@@ -123,12 +123,6 @@ def test_heating_sensitivity_against_step_change() -> None:
         assert w.slope_share is not None and w.gap_share is not None and w.slope_share_standard_error is not None
     # the change grows with cold: the slope share is well above the energy share
     assert heating.slope_share - heating.gap_share > 3 * heating.slope_share_standard_error  # type: ignore[operator]
-    # the simple shape that explains the gap best is the one that was injected
-    assert heating.best_shape == "cold" and step.best_shape == "load"
-    for w in (heating, step):
-        assert w.unexplained_share_cold is not None and w.unexplained_share_load is not None
-        assert w.unexplained_share_constant is not None and 0 <= w.unexplained_share_constant <= 1
-    assert heating.unexplained_share_cold < 0.5 * heating.unexplained_share_constant  # type: ignore[operator]
     # a uniform change: the two shares agree within their uncertainty
     assert abs(step.slope_share - step.gap_share) < 2 * step.slope_share_standard_error  # type: ignore[operator]
     assert compare_period(
@@ -222,10 +216,3 @@ def test_a_period_inside_the_reference_is_flagged() -> None:
     assert split.gap_kwh_occupied is not None and split.gap_kwh_unoccupied is not None
     assert split.total_gap_kwh == pytest.approx(split.gap_kwh_occupied + split.gap_kwh_unoccupied, abs=0.2)
     assert set(day_types(pd.DatetimeIndex(["2019-05-17 10:00"]), None)) == {"working_day"}  # no country, no holiday
-
-
-def test_a_constant_power_added_has_the_constant_shape() -> None:
-    after = pd.DatetimeIndex(BASE.index) >= pd.Timestamp(FAULT)
-    w = weather_sensitivity(workspace(BASE + np.where(after, 12.0, 0.0)))
-    assert w.best_shape == "constant"
-    assert weather_sensitivity(workspace(BASE), date(2019, 3, 2), date(2019, 3, 6)).best_shape is None  # too few days

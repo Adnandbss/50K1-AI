@@ -21,7 +21,7 @@ NAMES = (
     "share_occupied", "share_working", "gap_occupied_rel", "gap_unoccupied_rel", "base_change", "start_shift",
     "stop_shift", "weekend_ratio_change", "slope_share", "slope_share_se", "slope_minus_gap_z", "temp_drop",
     "missing_share", "stuck", "zero_run", "spike", "negative", "days_far_off", "longest_run_h", "episodes", "z_max",
-    "readings_far_above", "unoccupied_gap_share", "relative_gap_t", "cold_vs_constant", "cold_vs_load",
+    "readings_far_above", "unoccupied_gap_share", "relative_gap_t",
 )  # fmt: skip
 
 
@@ -59,8 +59,6 @@ def features(data: CaseData) -> dict[str, float]:
         "slope_minus_gap_z": (_f(weather.slope_share) - _f(weather.gap_share)) / _f(weather.slope_share_standard_error)
         if weather.slope_share_standard_error else np.nan,
         "temp_drop": _f(weather.mean_temp_c_before) - _f(weather.mean_temp_c),
-        "cold_vs_constant": _f(weather.unexplained_share_cold) - _f(weather.unexplained_share_constant),
-        "cold_vs_load": _f(weather.unexplained_share_cold) - _f(weather.unexplained_share_load),
         "missing_share": _f(meter.missing_share), "days_far_off": meter.days_far_off_reference,
         "longest_run_h": meter.longest_identical_run_hours, "episodes": len(episodes),
         "z_max": max((e.z_max or 0.0 for e in episodes), default=0.0),

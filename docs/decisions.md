@@ -466,11 +466,19 @@ The weather definition written in round 1 invited it ("even when the gap to expe
 prompt now says what an energy manager knows: a fault confined to a few hours or days adds little to a total, and a
 scattered gap that matches nothing is noise.
 
-**Telling heating from a step change.** On train, asking whether the daily gap follows the cold rather than the load ranks
-a heating fault above a step change 89 % of the time, against 64 to 67 % for the measures the tool had. Much of that is
-the injector, whose steps are a share of the load. Against the best of a constant amount and a share of the load, the
-clue is weaker and more honest, and it survives when the steps are remade as constant power. The tool gives the three
-figures and leaves the judgement to the reader. The other measure that separated them well, how the gap splits
-between busy and idle hours, was left as it is: that difference belongs to the injector alone.
+**A heating measure was built, then dropped.** Heating faults read as step changes, since a few winter weeks are too short
+to see a load grow with cold. A new measure asked which simple shape explains the daily gap best: a constant amount,
+a share of the load, or an amount per degree-day. On train the cold came first for 16 of 30 heating faults and 2 of
+30 step changes. A Fable 5.2 review tried other heating faults of the same size: with a constant extra during heating
+hours, closer to a raised set point, the cold came first once in 30; with degree-days counted from 18 °C, 11 times,
+no better than on the same windows without any fault (12). It also came first on 44 % of the weather and no-fault
+cases of train, by hair-thin margins. The clue read the injector's formula back, the mistake round 1 had already
+made. It was removed before any run.
 
-**The baselines got it as well**, and C2 rose to 80 %. Keeping it from them would have made the comparison unfair.
+It had been given to C2 as well, which had risen from 77 to 80 % on dev (false causes from 20 to 10 %). Removing it takes
+that back: the bar returns to about 87 %. The reason is the measure's worth on a real building, not the bar, but the
+two go together and a reader should know it. Telling heating from a step change stays a known weakness of the agent.
+
+**A wrong example in the prompt.** It gave a raised set point as a cause of a load that grows faster with cold. A higher set
+point mostly shifts the load up by a constant amount; a steeper heating curve or more heat lost makes it grow
+faster. Corrected in the prompt.
