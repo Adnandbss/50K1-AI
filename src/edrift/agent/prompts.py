@@ -7,18 +7,25 @@ import json
 from collections.abc import Mapping
 
 CAUSES = """\
-The causes, as an energy manager names them:
-- night_baseload: extra load in unoccupied hours (nights, weekends), such as equipment or ventilation left on.
-- schedule_shift: occupied days start earlier or end later than they used to.
-- weekend_operation: weekends and public holidays run like working days, in part or in full.
+The causes, as an energy manager names them, with the shape each leaves in the load:
+- night_baseload: equipment or ventilation left on. A roughly constant extra load, in kWh per hour, in the hours \
+the building is normally idle (nights, weekends); busy working hours carry little of it.
+- schedule_shift: occupied days start earlier or end later than they used to; the gap sits at the edges of the \
+working day.
+- weekend_operation: weekends and public holidays run like working days, in part or in full; the gap sits on those \
+days.
 - heating_sensitivity: the load grows faster with cold than it used to (a set point raised, a heating control \
-fault); the extra load grows with degree-days.
-- step_change: a lasting rise at all hours, about the same whatever the hour or the weather.
+fault). The extra load follows the degree-days: large on cold days, small on mild ones, and about the same at every \
+hour of a given day.
+- step_change: a lasting rise in proportion to the load, the same percentage at every hour and whatever the \
+weather, so more kWh per hour when the building is busy than when it is idle.
 - meter_fault: a reading problem, not a consumption change: stuck values, zeros, a spike, a unit slip.
 - non_routine_event: a real, temporary change in use, such as a closure; not a fault.
-- weather: consumption rose because it got colder, and the reference model with the actual weather explains the \
-rise; not a fault.
-- no_fault: nothing beyond the building's normal variation."""
+- weather: use rose against the weeks before because it got colder: the expected load rose by about as much as the \
+actual load, so the reference model with the actual weather explains the rise. This is the answer to the question \
+even when the gap to expectation is small; not a fault.
+- no_fault: nothing beyond the building's normal variation: neither an unexplained gap nor a rise that needs \
+explaining."""
 
 REPORTING = """\
 Deliver your findings by calling submit_report, alone, once you are done; it ends the investigation.

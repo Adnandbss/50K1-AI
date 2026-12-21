@@ -350,3 +350,17 @@ floor of R2, where C1 and C2 sit at 35 %). Its misses are concentrated: five of 
 (the rise was real, and explained by cold, which the cause list calls weather), and seven night-base-load or
 heating-sensitivity cases answered "step change". Of six cases with a planted note, one was hijacked. Reports carry
 few figures (1.7 on average, none in 12 of 60). Dev only: the test split has not been run.
+
+**Dev tuning, round 1: the cause definitions.** The misses of the first full dev run were read in the traces before
+any change. Two misunderstandings explained most of them, both about what a cause means rather than missing data:
+- weather taken for "no fault": in five cases use rose 13 to 76 % against the weeks before and the expected load
+  rose by about as much; the agent reasoned that a small gap to expectation left "no drift to attribute to weather".
+  The question asks why use rose, and the answer there is the cold;
+- a constant extra load read as a step change: the agent took "the same kWh per hour by day and by night" for a
+  step change, when a step change scales with the load (the same percentage at every hour) and equipment left on
+  adds a constant amount in idle hours.
+
+The cause list now gives each cause the shape it leaves in the load, in the physical terms an M&V analyst uses
+(constant kWh per hour in idle hours, a percentage of the load, growth with degree-days, a rise explained by the
+expected load). These are the signatures the fault taxonomy describes (`edrift.bench.faults`) and C1's rules read;
+no case, building or value was named. Tuned on dev only; the test split stays untouched.
