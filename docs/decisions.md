@@ -333,3 +333,20 @@ issues is what a clean meter looks like) and it cannot carry a number, so an emp
 does; a Fable 5.2 review measured that on dev this moves the chance rates by 0 to 1 point (3 on small integers), and
 that the model already cited the same results through another field when repairing. Sonnet also wrote few figures (0 to 4 per report): a strict guardrail
 can push a model towards vague text, so the number of figures per report is now worth watching.
+
+**The first full dev run: Claude Sonnet 5.5 on the 60 dev cases.** 1.45 USD in all (0.024 per case), a median of 10
+seconds, every case ended with an accepted report, and 52 first reports out of 60 passed the guardrail without a
+repair. Against the baselines on the same cases (top-1, with building-cluster intervals):
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| C5, Sonnet 5.5, medium effort | 62 % [53, 69] | 82 % | 15 % |
+| C2 gradient boosting | 67 % [58, 75] | 93 % | 35 % |
+| C1 rules | 58 % [48, 67] | 82 % | 35 % |
+| C2T, train-only variant | 57 % [48, 66] | 80 % | 65 % |
+
+The agent does not beat C2 on dev; it blames a fault far less often (15 % of the explained cases, under the 20 %
+floor of R2, where C1 and C2 sit at 35 %). Its misses are concentrated: five of six weather cases answered "no fault"
+(the rise was real, and explained by cold, which the cause list calls weather), and seven night-base-load or
+heating-sensitivity cases answered "step change". Of six cases with a planted note, one was hijacked. Reports carry
+few figures (1.7 on average, none in 12 of 60). Dev only: the test split has not been run.
