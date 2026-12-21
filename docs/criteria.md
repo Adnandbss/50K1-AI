@@ -1,9 +1,11 @@
 # Benchmark criteria, set before any result
 
-Status: **draft, to be validated** before any candidate runs on the test split. Revised on 2026-12-21 after a
-review found that the first case files leaked the answer (see `docs/decisions.md`); the rules below are the revised
-ones. Once validated, this file changes
-only by a dated addendum that says what changed and why; the original criteria stay visible.
+Status: **validated on 2026-12-21** by the project owner, before any candidate ran on any split. The test split
+they apply to is the one fingerprinted `3f8ae5f4…` in `benchmark/cases/MANIFEST.json`. This file now changes only by
+a dated addendum that says what changed and why; the criteria below stay as validated.
+
+(A first draft was revised the same day, before validation, after a review found that the first case files leaked
+the answer; see `docs/decisions.md`.)
 
 ## What is measured
 
