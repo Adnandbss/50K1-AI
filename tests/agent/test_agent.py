@@ -615,10 +615,11 @@ def test_evidence_problems_say_how_to_fix_them() -> None:
     assert any("(that text is at r4.entries[1].text)" in p for p in check(body, results, TZ).problems)
 
     results["r5"] = {"episodes": [], "daily_error": 0.2}
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r5", "field": "episodes", "value": "none"}]
+    assert any("r5.episodes is empty: to show that nothing was found, cite it with the value []" in p
+               for p in check(body, results, TZ).problems)  # fmt: skip
     body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r5", "field": "episodes", "value": "[]"}]
-    assert any(
-        "r5.episodes is an empty list: there is no value to cite" in p for p in check(body, results, TZ).problems
-    )
+    assert check(body, results, TZ).problems == []  # an empty list is evidence that nothing was found
 
 
 def test_the_hint_never_points_to_an_error() -> None:
@@ -626,3 +627,12 @@ def test_the_hint_never_points_to_an_error() -> None:
     body = report(summary="The gap was 4 % over 73 days.")
     body["hypotheses"][0]["evidence"] = CITE_R1
     assert any("73 (in no result: computed?)" in p for p in check(body, results, TZ).problems)
+
+
+def test_an_empty_object_is_cited_as_braces() -> None:
+    results = {**REAL, "r6": {"counts": {}}}
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r6", "field": "counts", "value": "0"}]
+    assert any("cite it with the value {}" in p for p in check(body, results, TZ).problems)
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r6", "field": "counts", "value": "{}"}]
+    assert check(body, results, TZ).problems == []
