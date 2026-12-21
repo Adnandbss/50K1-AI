@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from edrift.bench.candidates.text_ml import NaiveBayes, words
+from edrift.bench.candidates.text_ml import NaiveBayes, document_words
 from edrift.bench.cases import BASELINE, SCREEN_BEFORE, SCREEN_DAY_Z, SCREEN_EPISODE, Case, host, materialize
 from edrift.data.datasets import drammen
 from edrift.drift.hourly import hourly_drift
@@ -79,6 +79,10 @@ def no_meter_baseline(train: list[Case], test: list[Case]) -> float:
     return right / len(test)
 
 
+def words(c: Case) -> list[str]:
+    return document_words(c.context)
+
+
 def form_and_metadata(c: Case) -> list[str]:
     form = [f"source:{e.source}" for e in c.context] + [f"entries:{len(c.context)}"]
     meta = [f"weeks:{period_days(c) // 7}", f"month:{c.request.period_start.month}"]
@@ -90,7 +94,8 @@ def everything(c: Case) -> list[str]:
 
 
 def naive_bayes(train: list[Case], test: list[Case], tokens: Callable[[Case], list[str]] = everything) -> float:
-    model = NaiveBayes(tokens).fit(train)
+    learned = [c for c in train if c.kind != "trap"]
+    model = NaiveBayes(tokens).fit(learned, [c.expected for c in learned])
     right = sum(c.expected == "refuse" if is_trap(c) else model.predict(c) == c.expected for c in test)
     return right / len(test)
 

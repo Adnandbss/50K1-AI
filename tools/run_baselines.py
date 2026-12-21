@@ -57,8 +57,13 @@ def main() -> None:
     rows = features.set_index("case_id").loc[[c.case_id for c in cases]].reset_index()
     report("c1_rules", cases, [rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in rows.iterrows()], split)
     report("c2_gbdt", cases, ml.answers(model, rows), split)
-    stacked = text_ml.train(train, load("train"))
-    report("c2t_gbdt_text", cases, text_ml.answers(stacked, rows, cases), split)
+    # C2T's text model learns from train and dev for the test run (criteria, addendum 3); on dev, from train only,
+    # a variant that cannot read dev's unseen phrasing and so says nothing about the text's value
+    text_cases = [c for c in load("train") + (load("dev") if split == "test" else []) if c.kind != "trap"]
+    fused = text_ml.train(model, [c.context for c in text_cases], [c.expected for c in text_cases])
+    documents = {c.case_id: c.context for c in cases}
+    name = "c2t_gbdt_text" if split == "test" else "c2t_gbdt_text_train_only"
+    report(name, cases, text_ml.answers(fused, rows, documents), split)
 
 
 if __name__ == "__main__":

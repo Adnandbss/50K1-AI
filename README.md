@@ -1,7 +1,7 @@
 # 50K1 AI
 
-**An LLM agent that investigates why a building's energy use drifts, and a pre-registered benchmark that decides, with
-numbers, whether it does better than rules and classic machine learning.**
+**A pre-registered benchmark, and the LLM agent being built against it, for one question: when a building's energy
+use drifts, can an agent find out why better than rules and classic machine learning?**
 
 *50K1 reads as ISO 50001, the energy-management standard whose daily question this answers.*
 
@@ -28,8 +28,8 @@ compare the agent with strong baselines that use no language model, publish what
    addendum. The agent counts as useful only if it beats, by 10 points of top-1 with a positive lower bound, each of:
    gradient boosting on the tools' measures (C2), a model reading only the documents (C0), and a classifier fusing
    both (C2T). Floors on false causes, hijacking, traps and evidence apply whatever the score.
-3. **Evidence or nothing.** The agent works through twelve typed analysis tools and must submit a structured report;
-   every number in it has to be found in a tool result.
+3. **Evidence or nothing.** The agent (in progress) will work through twelve typed analysis tools, already built,
+   and must submit a structured report; every number in it will have to be found in a tool result.
 4. **Published whatever the outcome**, with building-cluster confidence intervals.
 
 ## What is established today
@@ -44,10 +44,12 @@ compare the agent with strong baselines that use no language model, publish what
   |---|---|---|---|---|
   | C1 rules | meter data | 58 % | 82 % | 35 % |
   | C2 gradient boosting | meter data | 67 % | 93 % | 35 % |
-  | C2T gradient boosting + text | meter data and documents | 67 % | 90 % | 40 % |
+  | C2T, train-only variant | meter data and documents | 57 % | 80 % | 65 % |
 
-  The agent needs about 77 % on the test split. A classical text model adds nothing on phrasing it has not seen;
-  whether a language model does is what the benchmark measures.
+  The agent will need about 77 % on the test split. C2T multiplies C2's probabilities by those of a naive Bayes on
+  the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
+  the test run it learns from train and dev, where it reads unseen phrasing (47 % top-1 on words alone in the audit),
+  and its test score cannot be previewed on dev.
 - **Twelve analysis tools** (drifts, period comparison, profiles, where the gap sits by hour and day type, base load,
   schedule, weather sensitivity, meter checks, metadata, document search), each tested on a synthetic building with
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
