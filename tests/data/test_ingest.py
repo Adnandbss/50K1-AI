@@ -374,7 +374,7 @@ def test_counter_with_end_stamps_across_the_autumn_change(tmp_path: Path) -> Non
     expected.iloc[0] = np.nan  # no reading before the first interval ends
     np.testing.assert_allclose(site.meter("electricity").to_numpy(), expected.to_numpy(), atol=1e-6)
     assert site.energy.index[0] == load.index[0]
-    assert any("clock changes match" in a for a in report.assumptions)
+    assert any("clock changes match" in n for n in report.notes)
 
 
 def test_day_month_tie_is_reported(tmp_path: Path) -> None:
@@ -395,8 +395,8 @@ def test_offsets_and_newest_first(tmp_path: Path) -> None:
     site, report = ingest(write_csv(tmp_path / "iso.csv", [["start", "kWh"], *rows[::-1]], ","), PARIS)
 
     assert_series(site.meter("electricity"), load)
-    assert any("newest first" in a for a in report.assumptions)
-    assert any("UTC offset" in a for a in report.assumptions)
+    assert any("newest first" in n for n in report.notes)
+    assert any("UTC offset" in n for n in report.notes)
     assert "Timestamps" in report.text()
 
 
@@ -417,3 +417,63 @@ def test_unusable_files_say_why(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="unknown time zone"):
         ingest(no_energy, "Paris")
+
+
+def test_a_named_temperature_beats_a_smooth_unlabelled_column(tmp_path: Path) -> None:
+    load = truth("2024-01-08", 24 * 21)
+    index = pd.DatetimeIndex(load.index)
+    submeter = pd.Series(np.round(8 + 4 * np.sin(2 * np.pi * np.arange(len(index)) / 24), 2), index=index)
+    temp = outdoor(index) - 10
+    rows = [["Date", "Submeter 2", "Energy (kWh)", "Outdoor temperature (°C)"]]
+    rows += [
+        [f"{t:%Y-%m-%d %H:%M}", f"{m:.2f}", f"{v:.3f}", f"{c:.1f}"]
+        for t, m, v, c in zip(local(index), submeter, load, temp, strict=True)
+    ]
+    site, report = ingest(write_csv(tmp_path / "named.csv", rows, ";"), PARIS)
+
+    assert_series(site.weather["temp_c"], temp)
+    assert [c.role for c in report.columns] == ["timestamp", "ignored", "energy", "temperature"]
+    assert_series(site.meter("electricity"), load)
+    assert any("'Submeter 2' has no unit" in w for w in report.warnings)
+
+
+def test_decimal_comma_with_exact_zeros_stays_decimal(tmp_path: Path) -> None:
+    load = truth("2024-01-08", 24 * 21) + 30  # 30-100 kWh, three decimals; nights exactly 0
+    night = pd.DatetimeIndex(local(load.index)).hour < 5
+    load[night] = 0.0
+    rows = [["Date", "Energi (kWh)"]]
+    for t, v in zip(local(load.index), load, strict=True):
+        rows.append([f"{t:%d.%m.%Y %H:%M}", "0" if v == 0 else f"{v:.3f}".replace(".", ",")])
+    site, report = ingest(write_csv(tmp_path / "zeros.csv", rows, ";"), PARIS)
+
+    assert_series(site.meter("electricity"), load)
+    assert any("read as a decimal mark" in a and "1000x too small" in a for a in report.assumptions)
+
+
+def test_a_flat_column_is_not_a_calendar_field_and_is_reported(tmp_path: Path) -> None:
+    load = truth("2024-01-08", 24 * 21)  # January only: the month is 1 on every row
+    rows = [["Date", "Site A", "Site B"]]
+    rows += [[f"{t:%Y-%m-%d %H:%M}", f"{v:.3f}", "1"] for t, v in zip(local(load.index), load, strict=True)]
+    site, report = ingest(write_csv(tmp_path / "flat.csv", rows, ";"), PARIS)
+
+    assert_series(site.meter("electricity"), load)
+    assert "month" not in report.columns[2].reason
+    assert any("'Site B' takes only the values 1" in w for w in report.warnings)
+
+
+def test_a_plain_file_reports_only_open_questions(tmp_path: Path) -> None:
+    load = truth("2024-01-08", 24 * 21)
+    load.iloc[::7] = np.round(load.iloc[::7] / 100, 3)  # some values below 1 settle the comma: 0,123
+    rows = [["Date", "Consommation (kWh)"]]
+    rows += [
+        [f"{t:%Y-%m-%d %H:%M}", f"{v:.3f}".replace(".", ",")] for t, v in zip(local(load.index), load, strict=True)
+    ]
+    site, report = ingest(write_csv(tmp_path / "plain.csv", rows, ";"), PARIS)
+    assert_series(site.meter("electricity"), load)
+    assert len(report.assumptions) == 2  # the time zone and the start-of-interval reading, nothing else
+    assert any("filed as electricity" in n for n in report.notes)
+
+    points = write_csv(tmp_path / "points.csv", [[r[0], r[1].replace(",", ".")] for r in rows], ",")
+    site, report = ingest(points, PARIS)
+    assert_series(site.meter("electricity"), load)
+    assert not any("three digits" in a for a in report.assumptions)  # a comma-separated file: '.' is decimal

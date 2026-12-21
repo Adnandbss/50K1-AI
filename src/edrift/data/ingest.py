@@ -15,9 +15,10 @@ Decisions, in reading order:
   dates, and the header is the fullest text row among the (at most three) rows just above, which also give unit
   hints such as a `kWh` line under the names.
 - **Decimal mark,** decided on text numbers in rows that have a timestamp (Excel cells stored as text included).
-  `12,5`, `0,125` or `1234,567` can only be decimals. `1,336` alone cannot be told from one thousand three hundred
-  and thirty-six: if the same column also holds plain integers below 1000, or `1,234,567`, the comma groups
-  thousands; otherwise it is read as decimal. Either way the report says which and why.
+  `12,5`, `0,125` or `1234,567` can only be decimals, and in a comma-separated file `.` is. `1,336` alone cannot
+  be told from one thousand three hundred and thirty-six: if the same column also holds integers of 10 to 999 (a
+  `0` proves nothing), or `1,234,567`, the comma groups thousands; otherwise it is read as decimal. Either way the
+  report says which, and what the other reading would mean.
 - **Timestamps.** In order: one column of date-times (ISO first, then day-first or month-first, whichever parses
   more cells and gives the more regular spacing; a tie is read day-first and reported); a column of Excel serial
   dates (numbers 20000-80000 spaced by whole minutes); a date column plus a time column (`HH:MM`, Excel times, or
@@ -37,10 +38,11 @@ Decisions, in reading order:
 - **Columns,** each given the first role whose rule applies, in this order: not numeric (under 80 % numbers) ->
   ignored; temperature word in the header -> temperature; reactive energy, voltage, current, price, percentage...
   -> ignored; energy unit or word (kWh, conso, Verbrauch, forbruk...) -> energy; a time field in the header (step,
-  hour, weekday...) or values equal to the hour, weekday or interval of each row -> ignored as a helper; values
-  shaped like air temperature (in -40..45, smooth) -> temperature when another column is labelled energy, or when
-  some are negative; any other unlabelled column -> ignored when another column is labelled energy, else energy
-  if mostly non-negative, with the doubt reported.
+  hour, weekday...) or values equal to the hour, weekday or interval of each row (a field that varies in the
+  file) -> ignored as a helper; values shaped like air temperature (in -40..45, smooth) -> temperature when no
+  header names one and another column is labelled energy or some values are negative; any other unlabelled
+  column -> ignored when another column is labelled energy, else energy if mostly non-negative and varied, with
+  the doubt reported. A named temperature always beats one guessed from values.
 - **Energy units** come from the header (Wh, kWh, MWh, kW, MW, W). Without one, Wh or kWh is an open question:
   kWh unless an hour would hold more than 20,000 of them, and the report says what the other reading would mean.
   Power (kW) is the average over the interval, so kWh = kW x step in hours. A column that almost never decreases
@@ -50,7 +52,10 @@ Decisions, in reading order:
   and return temperatures are not weather. With no temperature, weather is all NaN; the baselines fit without it.
 - **Meters.** Each energy column is filed under its energy type from the header (electricity, heat, gas,
   cooling). Columns with a unit come before those with only a word, and the first untyped one is assumed to be
-  electricity, which the report says.
+  electricity, which the report says (as a note when it is the only meter and its header names energy).
+
+The report keeps three lists: assumptions (readings the file leaves open, where a wrong one changes values),
+warnings (data problems and guesses from values alone) and notes (readings the file settles).
 """
 
 from __future__ import annotations
@@ -111,8 +116,9 @@ class IngestReport(BaseModel):
     rows_conflicting: int = Field(description="rows dropped: same interval as an earlier row, other values")
     intervals_missing: int = Field(description="intervals with no row in the file, filled with NaN")
     columns: list[ColumnReport]
-    assumptions: list[str]
-    warnings: list[str]
+    assumptions: list[str] = Field(description="readings the file leaves open; a wrong one changes values")
+    warnings: list[str] = Field(description="problems in the data, or guesses made from values alone")
+    notes: list[str] = Field(default_factory=list, description="readings the file settles; for the record")
 
     def text(self) -> str:
         """The report as plain English, for a person checking the result."""
@@ -126,6 +132,7 @@ class IngestReport(BaseModel):
         lines += [f"- {c.column!r}: {c.role}{f' -> {c.name}' if c.name else ''}. {c.reason}" for c in self.columns]
         lines += [f"Assumed: {a}" for a in self.assumptions]
         lines += [f"Warning: {w}" for w in self.warnings]
+        lines += [f"Note: {n}" for n in self.notes]
         return "\n".join(lines)
 
 
@@ -133,6 +140,7 @@ class IngestReport(BaseModel):
 class _Log:
     assumptions: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -308,21 +316,26 @@ def _count(text: pd.Series, pattern: str) -> int:
 
 
 def _thousands_evidence(text: pd.Series, mark: str) -> bool:
-    """In one column: `1,336` next to plain integers all below 1000, or `1,234,567`: the mark groups thousands."""
+    """In one column: `1,336` next to plain integers of 10 to 999, or `1,234,567`: the mark groups thousands.
+
+    Integers below 10 prove nothing: a decimal-comma meter writes an exact zero as `0` as readily as `0,000`.
+    An ungrouped integer of 1000 or more (a footer total) contradicts grouping.
+    """
     m = re.escape(mark)
     if _count(text, rf"-?\d{{1,3}}({m}\d{{3}})+") == 0:
         return False
+    if _count(text, rf"-?\d{{1,3}}({m}\d{{3}}){{2,}}") > 0:
+        return True
     plain = text[text.str.fullmatch(r"-?\d+")].astype(int).abs()
-    # grouped numbers sit next to integers below 1000; an ungrouped 12345 (a footer total) contradicts grouping
-    return (not plain.empty and bool((plain < 1000).all())) or _count(text, rf"-?\d{{1,3}}({m}\d{{3}}){{2,}}") > 0
+    return bool(((plain >= 10) & (plain < 1000)).any() and (plain < 1000).all())
 
 
-def _decimal_mark(table: pd.DataFrame) -> tuple[str, str | None, bool]:
+def _decimal_mark(table: pd.DataFrame, comma_separated: bool = False) -> tuple[str, str | None, bool]:
     """Decimal mark of the text numbers, a note when it had to be guessed, and whether any text number was seen.
 
     `12,5`, `12,5000`, `0,125` or `1234,567` settle it. `1,336` alone does not: a thousands separator or three
     decimals. A column that also holds plain integers (`892`) or several groups (`1,234,567`) shows a thousands
-    separator.
+    separator. In a comma-separated file a `.` is the decimal mark: commas there cannot sit inside numbers.
     """
     columns = [table[c].map(lambda x: x.strip() if isinstance(x, str) else "").astype(str) for c in table.columns]
     # decimal for sure: not three digits after the mark, or a whole part a thousands group cannot have (0, 1234)
@@ -336,12 +349,15 @@ def _decimal_mark(table: pd.DataFrame) -> tuple[str, str | None, bool]:
     if not any(weak):
         return ".", None, False
     mark = "," if weak[0] >= weak[1] else "."
+    if mark == "." and comma_separated:
+        return ".", None, True
     other = "." if mark == "," else ","
     example = next(str(v) for t in columns for v in t if re.fullmatch(rf"-?\d{{1,3}}({re.escape(mark)}\d{{3}})+", v))
     if any(_thousands_evidence(t, mark) for t in columns):
         note = (
             f"numbers such as {example!r} have exactly three digits after {mark!r}, and the same column holds "
-            f"plain integers or several groups: {mark!r} read as a thousands separator"
+            f"integers of 10 to 999 or several groups: {mark!r} read as a thousands separator; if it is a decimal "
+            "mark, values are 1000x too large"
         )
         return other, note, True
     note = (
@@ -559,7 +575,7 @@ def _chronological(table: pd.DataFrame, stamps: pd.Series, log: _Log) -> tuple[p
     """Rows oldest first: the order of rows resolves the repeated hour of the autumn clock change."""
     steps = stamps.dropna().diff().dropna()
     if not steps.empty and (steps < pd.Timedelta(0)).mean() > 0.5:
-        log.assumptions.append("rows run newest first; they were reversed")
+        log.notes.append("rows run newest first; they were reversed")
         return table.iloc[::-1].reset_index(drop=True), stamps.iloc[::-1].reset_index(drop=True)
     return table, stamps
 
@@ -572,7 +588,7 @@ def _standard_offset(tz: str, year: int) -> pd.Timedelta:
 
 def _to_utc(stamps: pd.Series, tz: str, log: _Log) -> pd.Series:
     if stamps.dt.tz is not None:
-        log.assumptions.append("timestamps carry their UTC offset; they were converted directly")
+        log.notes.append("timestamps carry their UTC offset; they were converted directly")
         return stamps.dt.tz_convert("UTC")
     known = stamps.notna()
     all_dst = np.ones(len(stamps), dtype=bool)
@@ -600,7 +616,8 @@ def _to_utc(stamps: pd.Series, tz: str, log: _Log) -> pd.Series:
     dst = all_dst.copy()
     dst[np.flatnonzero(ambiguous.to_numpy())] = (occurrence == 0).to_numpy()
     utc = stamps.dt.tz_localize(tz, ambiguous=dst, nonexistent="NaT").dt.tz_convert("UTC")
-    log.assumptions.append(_zone_note(stamps, utc, tz, confirmed=not once.any()))
+    note = _zone_note(stamps, utc, tz, confirmed=not once.any())
+    (log.notes if note.endswith("clock changes match") else log.assumptions).append(note)
     return utc
 
 
@@ -735,6 +752,8 @@ class _Context:
     """fields of each interval's local start (hour of day, weekday...) that a helper column may copy"""
     labelled: bool
     """some column names an energy unit or word: unlabelled columns are then not taken as energy"""
+    named_temperature: bool
+    """some column's header names an outdoor temperature: then no column is taken as one from its values alone"""
 
 
 def _calendar(index: pd.DatetimeIndex, tz: str, step: pd.Timedelta) -> dict[str, pd.Series]:
@@ -797,9 +816,11 @@ def _looks_like_temperature(col: _Column, step: pd.Timedelta) -> bool:
 
 
 def _calendar_field(col: _Column, calendar: dict[str, pd.Series]) -> str | None:
+    """The calendar field the values copy, if any; a field constant over the file (the month of a January) is no
+    evidence, since any flat column would match it."""
     known = col.numbers.notna()
     for name, field_values in calendar.items():
-        if (col.numbers[known] == field_values[known]).mean() >= 0.95:
+        if field_values[known].nunique() >= 2 and (col.numbers[known] == field_values[known]).mean() >= 0.95:
             return name
     return None
 
@@ -890,17 +911,31 @@ def _classify(col: _Column, ctx: _Context, log: _Log) -> tuple[ColumnReport, pd.
         return _ignored(col, "header names a time field (step, hour, day, week...), not energy")
     if field_name := _calendar_field(col, ctx.calendar):
         return _ignored(col, f"values equal the {field_name} of each row: a helper column, not energy")
-    if _looks_like_temperature(col, ctx.step) and (ctx.labelled or (col.numbers < 0).any()):
+    guess = _looks_like_temperature(col, ctx.step) and (ctx.labelled or bool((col.numbers < 0).any()))
+    if guess and not ctx.named_temperature:  # a guess never displaces a named temperature
         return _temperature(col, log)
     if ctx.labelled:
+        known = col.numbers.dropna()
+        if (known >= 0).mean() >= 0.9 and known.nunique() > 3:
+            log.warnings.append(
+                f"{col.header!r} has no unit or energy word while other columns name theirs, so it is not used; "
+                "if it is a meter, name its unit in the header"
+            )
         return _ignored(col, "no unit or energy word, while other columns name theirs: not taken as energy")
     return _unlabelled_energy(col, ctx, log)
 
 
 def _unlabelled_energy(col: _Column, ctx: _Context, log: _Log) -> tuple[ColumnReport, pd.Series | None]:
     known = col.numbers.dropna()
-    if (known >= 0).mean() < 0.9 or known.nunique() <= 3:
-        return _ignored(col, "no unit or energy word in the header, and not mostly non-negative with varied values")
+    if known.nunique() <= 3:
+        values = ", ".join(f"{v:g}" for v in sorted(known.unique()))
+        log.warnings.append(
+            f"{col.header!r} takes only the values {values} over the whole file: not used as energy; if it is a "
+            "meter, it is stuck or flat"
+        )
+        return _ignored(col, f"no unit or energy word, and only {known.nunique()} distinct value(s)")
+    if (known >= 0).mean() < 0.9:
+        return _ignored(col, "no unit or energy word in the header, and not mostly non-negative")
     doubt = " Its values would also fit a temperature." if _looks_like_temperature(col, ctx.step) else ""
     log.assumptions.append(
         f"{col.header!r} has no unit or energy word, and no other column has one: taken as energy because it is "
@@ -932,11 +967,14 @@ def _primary_meters(reports: list[ColumnReport], hints: dict[str, str], log: _Lo
         else:
             untyped.append(report.name)
     for name in untyped:
-        if "electricity" not in meters:
+        if "electricity" in meters:
+            meters[name] = name
+        elif len(energy) == 1 and _label_rank(hints[name]):
+            meters["electricity"] = name
+            log.notes.append(f"{name!r}, the only meter, names energy but no type: filed as electricity")
+        else:
             meters["electricity"] = name
             log.assumptions.append(f"{name!r} names no energy type; taken as the electricity meter")
-        else:
-            meters[name] = name
     return meters
 
 
@@ -987,7 +1025,7 @@ def ingest(
 
     others = [c for c in table.columns if c not in found.columns]
     # decided on the rows with a timestamp, so footers and totals do not vote; Excel too: numbers may be text
-    decimal, decimal_note, text_numbers = _decimal_mark(table.loc[usable, others])
+    decimal, decimal_note, text_numbers = _decimal_mark(table.loc[usable, others], raw.separator == "comma")
     if decimal_note:
         log.assumptions.append(decimal_note)
     numbers = pd.DataFrame({c: _to_number(table[c], decimal) for c in others}, index=table.index)[usable]
@@ -1003,12 +1041,13 @@ def ingest(
         ends=mark == "end",
         calendar=_calendar(index, local_tz, step),
         labelled=any(_has_energy_label(hints[c]) for c in others),
+        named_temperature=any(_TEMP_WORD.search(hints[c]) and not _NOT_OUTDOOR.search(hints[c]) for c in others),
     )
     for name in others:
         share = int(numbers[name].notna().sum()) / max(1, _filled(table[name][usable]))
         report, values = _classify(_Column(name, hints[name], frame[name], share), ctx, log)
         if report.role == "temperature" and temperature is not None:
-            report = ColumnReport(column=name, role="ignored", reason="a second temperature column; the first is used")
+            report = ColumnReport(column=name, role="ignored", reason="a second named temperature; the first is used")
         elif report.role == "temperature":
             temperature = values
         elif report.role == "energy" and values is not None:
@@ -1052,5 +1091,6 @@ def ingest(
         columns=reports,
         assumptions=log.assumptions,
         warnings=log.warnings,
+        notes=log.notes,
     )
     return site, report
