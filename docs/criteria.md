@@ -182,3 +182,35 @@ Written after an independent review of the project, before any language model wa
   | C5 Sonnet 5.5 and Haiku 5.5 on test; pass^3 on 50 | 150 + 100 each | 12 USD |
   | LLM judge | 40 reports | 3 USD |
   | Reserve (a private real case, an MCP demo) | | 8 USD |
+
+## Addendum 4 (2026-12-21): how the model candidates and the evidence floor are implemented
+
+Written after the agent was built and reviewed, before any language model was called on any split. It states how
+the candidates of the table and the evidence floor of R2 are implemented, where the validated text left room.
+
+- **All model candidates answer through the same report tool and guardrail** (`edrift.agent`), with one repair turn
+  when a report is rejected, and one reminder when a turn ends without a report. For C0 and C3, "one model call"
+  therefore means one call, plus a second only in those two cases. The number of calls is recorded per case.
+- **C3's summary of the measures** is the output of the ten data tools (metadata, drift episodes, period comparison,
+  gap by hour, load profile, weekday and weekend, base load, schedule, weather sensitivity, meter checks), each run
+  once on the investigated period, as returned to the agent. No hand-written summary is made, so that C3 and the agent
+  differ only in whether the model chooses its own calls.
+- **C4 sees no document**, but `read_metadata` returns the site's metadata, including the data owner's free-text
+  notes (a line about the building), as it does for C5.
+- **The evidence floor (R2)** is enforced before an answer is delivered. Evidence must copy a value from a named field
+  of a named result; every number in the report's text must be found in the results the report cites as evidence, or
+  in the energy manager's question (rounded or unsigned; a percentage only as a share, a change or a ratio times
+  100; a time only as a time of day). Full ISO dates, refs of results that exist and a few stated constants are not
+  counted; a time after an ISO date, a year-month and a date in words count their numbers (`edrift.agent.report`). For C0 and C3 the material in their first
+  message counts only where the report cites it. A report that fails twice is not delivered and counts as an
+  abstention.
+- **Consequence for the evidence metric**: on delivered answers it is 100 % by construction. It is therefore reported
+  on every submitted report, delivered or not (numbers traced over numbers written), with the number of reports
+  rejected once and rejected twice.
+- **The guardrail's chance rate is reported with it**: the share of invented numbers that would pass against typical
+  cited results, for each form of number tested (`tools/measure_tracing.py`; the full table is in
+  `docs/agent_walkthrough.md`). On 20 dev cases, with compare_period and gap_by_hour cited: 6 % of whole
+  percentages, 14 % of round-ten percentages, 5 % of integers up to 500, 12 % of one-decimal values, 23 % of whole
+  hours (the hours gap_by_hour names), 57 % of small integers from 1 to 31 (66 % with the documents cited too).
+- This addendum was revised before the branch was merged, after the second to fifth reviews of the
+  guardrail; no model had been called.

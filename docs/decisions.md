@@ -210,3 +210,84 @@ could displace a column named "Outdoor temperature". The rule since: ingestion n
 saying so. The report separates assumptions (readings that could change a value, with what a wrong guess would cost)
 from notes (readings the file itself settles), so that a plain file carries only two assumptions: the time zone and
 whether stamps mark interval starts.
+
+## Phase 3: the agent
+
+**A loop written by hand, not a framework.** The agent is a manual loop on the Messages API with the Python SDK:
+every decision (what ends an investigation, what a failed report costs, how a fallback is echoed back) sits in one
+function that can be read and tested, and the comparison candidates (C0, C3, C4) reuse it with fewer tools. The SDK's
+tool runner would have hidden the turn structure the guardrail and the cost meter need.
+
+**The report is a tool call, checked in code.** Opus 5.5 refuses forced tool choice, so the prompt asks for
+`submit_report` and the loop reminds the model once if a turn ends without it. The guardrail (`edrift.agent.report`)
+enforces criteria R2 before an answer is delivered. One repair turn, then an abstention.
+
+**The first guardrail was too loose, and the review proved it.** It skipped every integer from 1900 to 2100 as a year
+("1950 kWh" passed), missed numbers with a leading dot or glued to a letter, accepted evidence `0` for any value
+between -0.5 and 0.5, and traced numbers against every result, reading any value as a possible percentage: on real
+dev results, 54 of 99 invented percentages passed. It also rejected correct reports (the site's id, a date written
+04.03.2019). The fix: evidence copies its value exactly; numbers are traced against the results the report cites and
+the request only; a percentage matches only a share, a change or a ratio. (Its rule for years, skipped after a word
+that says so, was itself replaced after the second review, below.) The chance rate is measured
+(`tools/measure_tracing.py`): with two typical results cited, 6 % of invented percentages and 4 % of integers
+passed at that stage. Each bypass the review found is now
+a test that must fail.
+
+**A second review, on Fable 5.2, found the regular expressions were still the wrong tool.** Removing "dates" before
+counting numbers swallowed real ones: "87 may come" (read as 87 May), "in 2050 units" (read as a year), "r950" (read
+as a ref), "Since March 12 4500 kWh" (4500 read as the year). C0 and C3 were traced against all the material in their
+first message rather than what they cited. And true sentences were rejected ("about 1,500 kWh", "early 2019", "2-3
+February", "24/7"). The extraction was rebuilt as a tokenizer that exempts only what it can validate: a date with a
+real day and month (month names capitalised, as English writes them), a year that occurs in the investigation's own
+dates, a ref that exists; times become hours, a decimal comma is read as one, round numbers are read at their
+significant figures. Each sentence from the review is a test. The same review found that a stream ending before its
+message was settled at its partial usage (now its worst case counts), that the strict schemas used 22 union-typed
+parameters (removed: "no value" is now an empty string, so no limit on unions can bite), and that the run script
+could neither survive a failed case nor resume (both fixed).
+
+**A third review, again on Fable 5.2, found the last date hole and a crash.** "Month D" still swallowed any figure
+from 1 to 31 after a month name ("In January 28 % of the gap sat at night" passed), and a token like "1.234,5" made
+the tokenizer raise, which would have lost a paid case. Now no date, year or constant is exempt when a unit or a
+quantity word follows it, or when it ends another number ("0.12 May"); the separators are parsed defensively; a time
+of day matches only a field that holds one (it matched any number from 0 to 24, and 30 % of invented whole hours
+passed with two results cited). The chance table now covers each form tested, round tens and whole hours
+included, and the walkthrough names what it still cannot catch. The run script stops on errors that would
+fail every case, survives a torn answer line, and its dry run computes the reservation exactly as the loop does.
+
+**The fourth review closed the question by changing the design.** It still found sentences where a date in words hid
+an invented figure ("In February 12 consecutive days ran above the baseline", "By February 20 episodes"): the list of
+words that may not follow a date had no end. So dates in words are no longer recognised at all. Only ISO dates are
+left out of the count, the prompt and the repair message ask for that form, and a date in words counts its numbers,
+which pass when they are the parts of a date in a cited result or the question ("in 2019", "12 February 2019 at
+10:00" for a cited note). The cost is measured and published: small integers (1 to 31) are common in results, so an
+invented "12 days" passes about half the time with two results cited. The same review led to: clock times with am
+or pm read correctly ("5:15 pm"), mixed separators parsed both ways ("9.000,0"), relative fields recognised by the
+words of their name (a count of days under relative_gap_vs_cold is not a share), and the run script stopping on a
+rejected request and exiting with an error code.
+
+**The fifth review found nothing blocking** and judged the branch ready to merge. It named one exemption worth
+closing before any paid run: a time written after an ISO date was removed with the date, so "2019-02-11 03:00" was
+never checked, in the very form the prompt asks for. Now only a full ISO date is left out; the time after it is read
+and traced, a year-month counts its numbers, and a time taken from a document matches only a time. The run script
+exits with an error code when any case failed, and the chance table adds rows with the documents cited.
+
+**Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
+agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report
+(on delivered ones it is 100 % by construction), with the guardrail's chance rate.
+
+**The history is append-only.** Replies go back as they came (except, after a fallback in the middle of a reply,
+the declined model's thinking and tool calls before the switch, which the API requires to be left out), results are
+appended, reminders are new messages; nothing already sent is edited or removed. This keeps the prompt cache warm and the model's earlier thinking valid (Opus 5.5 binds a
+thinking block to the exact history before it); the block-binding setting is "error", so an accidental edit fails
+loudly. A test checks that each request starts with the whole previous one.
+
+**Cost when a model falls back.** With server-side fallbacks, a declined turn is rerun on another model in the same
+call, at that model's prices, and the API tries the fallbacks in order. The meter reserves the worst case on the
+requested model plus one rerun on each fallback (the first version reserved only one rerun, which a two-hop fallback
+could overrun), and settles each attempt the API reports at its own price; an attempt that does not name its model is
+priced at the dearest one possible. The fallback models' prices were added, with cache reads charged at the full
+input price since their cache-read price is not listed. An error status before any output (an overload) releases
+the reservation; any other failure counts it as spent, so the meter can overstate spending but not understate it.
+
+**Left out, on purpose.** Eager input streaming (it turns off the server's validation of tool inputs, which are a
+few dates here); message threads (short, cached conversations gain little).
