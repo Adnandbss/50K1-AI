@@ -1,4 +1,4 @@
-# energy-drift-agent
+# ISOFLOW
 
 Energy managers spend their time on one question: *why did this meter use more than it should?*
 This project detects energy drifts on metered sites, and (in progress) an agent investigates each drift with
