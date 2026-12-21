@@ -62,9 +62,10 @@ compare the agent with strong baselines that use no language model, publish what
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
 **Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and is being tuned on dev:
-on the cases as they were before addendum 6, with Claude Sonnet 5.5, it was right on 62 % of 60, below the best
-baseline (67 %). It has not been run on the new cases, and nothing has been run on the test split. Next: dev tuning
-on the new cases, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with practising
+with Claude Sonnet 5.5 it is right on 77 % of the 60 dev cases, level with the best baseline (C2, 77 %) and short of
+the 10 points more it needs, while blaming a fault that is not there half as often (10 % against 20 %). Nothing has
+been run on the test split. Next: the model
+the decision rests on, Claude Opus 5.5, on dev; the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with practising
 energy managers (7). Nothing here is claimed beyond what is tested.
 
 ## How this was built

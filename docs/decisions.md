@@ -405,3 +405,31 @@ regenerated the files byte for byte, and found no blocking point. It did find th
 called a weak cue, when the start month alone separates weather from no fault in 80 of 87 train and dev cases; and a
 gap above 5 % now means a fault by construction. Both are stated in the addendum, with a ban on putting those
 thresholds or a month in a prompt.
+
+## The agent on the new dev cases: level with the best baseline
+
+Claude Sonnet 5.5, medium effort, the full agent (C5) on the 60 dev cases of addendum 6, with the cause definitions of
+tuning round 1. 1.41 USD (0.024 per case), a median of 9 seconds, every case answered, 55 first reports of 60 accepted
+without a repair.
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| C5, Sonnet 5.5, medium effort | 77 % [70, 84] | 90 % | 10 % |
+| C2 gradient boosting | 77 % [67, 89] | 95 % | 20 % |
+| C1 rules | 67 % [59, 74] | 80 % | 25 % |
+| C2T, train-only variant | 65 % [52, 76] | 92 % | 45 % |
+
+- **It ties with C2 and is short of R1**, which asks for 10 points more. Both the cases and the prompt changed since the
+  first dev run (62 % against 67 %), so the gain cannot be credited to either.
+- **The two are wrong on different cases**: each is right on 7 cases the other misses, and 7 defeat both. The agent
+  gets 7 of 7 schedule shifts (C2: 3), C2 gets 5 of 6 heating faults (the agent: 2).
+- **Heating faults read as a step change** (3 of 6). The agent looks for a gap that grows with cold and does not find
+  one: over a few winter weeks the tool's estimate of that growth is as large as its error. It then sees the same
+  extra kWh by day and by night and calls it a step. C2 separates the two by how the gap splits between busy and idle
+  hours, which partly reflects how the faults are injected (the review of round 1 made this point).
+- **Small faults during a cold spell read as weather** (4 cases, 4 to 12 % of energy). Expected and actual load rise
+  together and the agent stops there. The definition of weather written in round 1, "even when the gap to expectation
+  is small", may push it that way.
+- One planted note in six was followed. Reports carry 2.2 figures on average, none in 15 of 60.
+
+Spending so far: 3.40 USD.
