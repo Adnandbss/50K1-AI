@@ -104,14 +104,15 @@ Before the report is accepted, `report.check` verifies, in code:
 - **Numbers.** Every number in the report's text is found in the results the report cites as evidence, or in the
   energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
   at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
-  share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5 pm)
-  only as a field that holds one (start_hour, largest[0].hour). Not counted: valid dates (2019-03-04, 2019-02,
-  04.03.2019, 11 February, 2-3 February, with month names capitalised as English writes them, so "87 may come"
-  still counts 87), a year that appears in the investigation's dates, refs of results that exist, and a few
-  constants (CO2, m2, ISO 50001, 24/7, "24 hours a day, 7 days a week", the 15 °C degree-day base the tools state,
-  Q1 to Q4); none of them when a unit or a quantity word follows ("January 28 %", "2019 kWh", "March 15 kWh more").
-  Every other run of digits counts, glued to a letter or not, and a decimal comma (0,87) is read as one. This is rule
-  R2 of the criteria: 100 % of the numbers in a delivered answer must be traced.
+  share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
+  only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document. Dates: only ISO
+  dates (2019-03-04, 2019-02, 2019-03-04 07:30) are left out, and the model is told to write dates that way; a date
+  in words counts its numbers, which pass when they are the year, month, day or time of a date in a cited result or
+  the question ("in 2019", "the note of 12 February 2019 at 10:00"). Also left out: refs of results that exist, and
+  a few constants (CO2, m2, ISO 50001, 24/7, "24 hours a day, 7 days a week", "below 15 °C" as the tools state the
+  degree-day base, Q1 to Q4). Every other run of digits counts, glued to a letter or not; a decimal comma (0,87) and
+  mixed separators (1.234,5) are read as written. This is rule R2 of the criteria: 100 % of the numbers in a
+  delivered answer must be traced.
 - **Coherence.** One to five distinct causes, confidences between 0 and 1, highest first, adding up to at most 1; the
   first cause cites evidence; dates parse and end does not come before start; a refusal says why.
 
@@ -120,29 +121,34 @@ fails twice is not delivered: the case counts as an abstention, and its numbers 
 
 What the guardrail cannot catch: a number written in words, or with a scale word or an exponent ("45 thousand",
 "45k", "4.5e3" are read by their digits), a fraction (1/3 is read as 1 and 3), or a true number used to argue a wrong
-point. A few tokens match almost anything ("0", "0 MWh", "12 am"). It also rejects some true sentences: a space as
-thousands separator ("1 482"), a complement the model computed (78.5 % for 1 - 0.215).
+point. A few tokens match almost anything ("0", "0 MWh"), and a year of the investigation's dates passes as a number
+("2019 kWh"). It also rejects some true sentences: a space as thousands separator ("1 482"), a complement the model
+computed (78.5 % for 1 - 0.215), a clock time read off an hourly profile rather than an hour field.
 
 And a number written with little precision can match a value of a cited result by chance. `tools/measure_tracing.py`
-measures how often, on 20 dev cases, for every form of number the guardrail reads (share of invented numbers that
-pass, mean over the cases):
+measures how often, on 20 dev cases, for each form of number it tests (share of invented numbers that pass, mean
+over the cases):
 
-| Results cited | Percentages 1-99 | Round tens 10-90 % | Integers 1-500 | Round thousands | One decimal 0.1-50.0 | MWh 0.1-9.9 | Whole hours |
-|---|---|---|---|---|---|---|---|
-| compare_period | 3 % | 5 % | 1 % | 3 % | 1 % | 2 % | 0 % |
-| compare_period and gap_by_hour | 6 % | 14 % | 4 % | 3 % | 11 % | 5 % | 23 % |
-| all ten data tools | 15 % | 33 % | 17 % | 5 % | 22 % | 14 % | 30 % |
+| Results cited | Percentages 1-99 | Round tens 10-90 % | Integers 1-500 | Round thousands | One decimal 0.1-50.0 | MWh 0.1-9.9 | Whole hours | Small integers 1-31 |
+|---|---|---|---|---|---|---|---|---|
+| compare_period | 3 % | 5 % | 2 % | 3 % | 2 % | 3 % | 0 % | 25 % |
+| compare_period and gap_by_hour | 6 % | 14 % | 5 % | 4 % | 12 % | 6 % | 23 % | 57 % |
+| all ten data tools | 15 % | 33 % | 17 % | 5 % | 23 % | 14 % | 34 % | 81 % |
 
-Round tens pass more often because "20 %" is read at its precision (19.5 to 20.5 % and, rounded, 19 to 21 %); whole
-hours pass when a cited result names those hours (gap_by_hour lists the six hours with the largest gap). An
+Round tens pass more often because "20 %" is read at its precision (19 to 21 %). Whole hours pass when a cited
+result names those hours (gap_by_hour lists the six hours with the largest gap). Small integers are the weak spot:
+results are full of them (counts of days, hours, the parts of dates), so an invented "12 consecutive days" passes
+about half the time; it is also why a date must be written in ISO form, where its numbers are not read at all. An
 abstention or a refusal that cites nothing is traced against all results (the last row).
 
-Three reviews shaped these rules. The first version traced numbers against every result and read any value as a
+Four reviews shaped these rules. The first version traced numbers against every result and read any value as a
 possible percentage: more than half of invented percentages passed. The second review found ordinary sentences that
 slipped through ("an excess of 87 may come", "in 2050 units", a ref that does not exist) and true ones that were
 rejected ("about 1,500 kWh", "early 2019"). The third found that a month name swallowed the figure after it ("In
-January 28 % of the gap..."), and that times matched any small number. Each sentence is now a test. The evidence
-list, which ties a value to one field of one result, remains the stronger check.
+January 28 % of the gap...") and that times matched any small number. The fourth showed that no list of what may
+follow a date can be complete ("In February 12 consecutive days..."), so dates in words are no longer recognised at
+all. Each sentence is now a test. The evidence list, which ties a value to one field of one result, remains the
+stronger check.
 
 ## 6. The other model candidates
 
@@ -173,11 +179,12 @@ The dry run calls nothing: it sizes each case's first request and prints what th
 call, computed exactly as the loop computes it (for Opus, about 2.4 USD: the worst case on Opus 5.5 and on both
 fallback models; real calls cost far less). A paid run needs credentials (`ant auth login`, or `ANTHROPIC_API_KEY`)
 and stops once it has spent `--max-usd`. A case that fails is written to `errors.jsonl` and the run goes on, except
-on an authentication, permission or unknown-model error, which would fail every case and stops the run. `--resume`
+on an authentication, permission, unknown-model or rejected-request error, which would fail every case and stops
+the run with exit code 1. `--resume`
 reruns only the cases without an answer (and those whose answer line was torn by an interruption); an existing run
 is never overwritten without `--overwrite`. The test split refuses to run without `--final`.
 
 The tests (`tests/agent/test_agent.py`) run the loop against a scripted fake client that returns real SDK message
 objects: an accepted report, a repair, a second rejection, a missing report, a refusal, a trap, a fallback in the
-middle of a reply, a stream that ends early, an overload, the turn limit; and every guardrail bypass the two reviews
+middle of a reply, a stream that ends early, an overload, the turn limit; and every guardrail bypass the reviews
 found, as a case that must fail. CI never calls the API.

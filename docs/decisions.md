@@ -253,6 +253,17 @@ passed with two results cited). The chance table now covers every form the guard
 hours included, and the walkthrough names what it still cannot catch. The run script stops on errors that would
 fail every case, survives a torn answer line, and its dry run computes the reservation exactly as the loop does.
 
+**The fourth review closed the question by changing the design.** It still found sentences where a date in words hid
+an invented figure ("In February 12 consecutive days ran above the baseline", "By February 20 episodes"): the list of
+words that may not follow a date had no end. So dates in words are no longer recognised at all. Only ISO dates are
+left out of the count, the prompt and the repair message ask for that form, and a date in words counts its numbers,
+which pass when they are the parts of a date in a cited result or the question ("in 2019", "12 February 2019 at
+10:00" for a cited note). The cost is measured and published: small integers (1 to 31) are common in results, so an
+invented "12 days" passes about half the time with two results cited. The same review led to: clock times with am
+or pm read correctly ("5:15 pm"), mixed separators parsed both ways ("9.000,0"), relative fields recognised by the
+words of their name (a count of days under relative_gap_vs_cold is not a share), and the run script stopping on a
+rejected request and exiting with an error code.
+
 **Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
 agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report
 (on delivered ones it is 100 % by construction), with the guardrail's chance rate.

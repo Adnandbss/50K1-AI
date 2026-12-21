@@ -69,6 +69,8 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true", help="run only the cases this run has no answer for")
     parser.add_argument("--overwrite", action="store_true", help="discard this run's answers and start again")
     args = parser.parse_args()
+    if args.resume and args.overwrite:
+        sys.exit("--resume and --overwrite contradict each other: choose one")
     if args.split == "test" and not args.final:
         sys.exit("the test split is for the final evaluation (phase 4): add --final to run on it")
     kind = cast(Kind, args.candidate)
@@ -92,8 +94,6 @@ def main() -> None:
                   f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
-    if args.resume and args.overwrite:
-        sys.exit("--resume and --overwrite contradict each other: choose one")
     answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
     answered: set[str] = set()
     if answers_file.is_file() and answers_file.read_text().strip():
@@ -110,14 +110,15 @@ def main() -> None:
             answered = {a.case_id for a in kept}
         else:
             sys.exit(f"run {run} already has answers: add --resume to finish it, or --overwrite to start again")
-    if errors_file.is_file() and (args.resume or args.overwrite):
-        errors_file.unlink()  # the cases that failed are run again; any failure is written anew
+    if errors_file.is_file():
+        errors_file.unlink()  # it lists this invocation's failures; a failed case has no answer and is run again
     cases = [c for c in cases if c.case_id not in answered]
     client = anthropic.Anthropic(max_retries=4)
     meter = CostMeter()
     out.mkdir(parents=True, exist_ok=True)
     spent_before = meter.spent
     answers, outcomes, done = [], [], []
+    stopped = False
     for case in cases:
         if meter.spent - spent_before >= args.max_usd:
             print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
@@ -128,8 +129,14 @@ def main() -> None:
         except BudgetExceeded as e:
             print(f"stopping: {e}")
             break
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
-            print(f"stopping: {type(e).__name__}: {e} (every case would fail the same way)")
+        except (
+            anthropic.AuthenticationError,
+            anthropic.PermissionDeniedError,
+            anthropic.NotFoundError,
+            anthropic.BadRequestError,
+        ) as e:  # a missing credential, an unknown model, a rejected header or schema: every case would fail alike
+            print(f"stopping: {type(e).__name__}: {e}")
+            stopped = True
             break
         except Exception as e:  # recorded, and rerun by --resume
             with errors_file.open("a", encoding="utf-8") as f:
@@ -146,7 +153,7 @@ def main() -> None:
               f"{outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns, {outcome.tool_calls} tools, "
               f"numbers {answer.numbers_traced}/{answer.numbers_cited}")  # fmt: skip
     if not done:
-        return
+        sys.exit(1 if stopped else 0)
     costs = [o.usd for o in outcomes]
     ends = dict(Counter(o.reason for o in outcomes))
     models = dict(Counter(m for o in outcomes for m in o.models))
@@ -156,6 +163,8 @@ def main() -> None:
     print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
     s = summary(score_all(done, answers))
     print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
+    if stopped:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

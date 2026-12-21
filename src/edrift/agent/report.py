@@ -8,15 +8,16 @@ rejected and counts as an abstention):
 - evidence copies the value exactly, and never cites an error message as evidence for a cause;
 - every number written in the report's text is found in the results the report cites as evidence (or in the
   energy manager's question), as written, rounded or without its sign; a percentage only as a share, a change or a
-  ratio times 100. Not counted: valid dates, a year of the investigation's own dates, refs of results that exist and
-  a few stated constants, none of them when a unit or a quantity word follows ("January 28 %", "2019 kWh");
+  ratio times 100; a time only as a time-of-day field. Not counted: ISO dates (the model is told to write dates so;
+  a date in words counts its numbers, which pass as parts of a date in the cited results), refs of results that
+  exist and a few stated constants;
 - a diagnosis ranks one to five distinct causes, most likely first, with confidences between 0 and 1 that add up to
   at most 1, and the first one cites evidence; dates parse and end does not come before start; a refusal says why.
 
 What it does not catch: a number written in words, or with a scale word or an exponent ("45 thousand", "45k",
 "4.5e3" are read by their digits), a fraction (1/3 is read as 1 and 3), or a true number used to argue a wrong
 point. A number written with little precision can match a value of a cited result by chance, and a few tokens match
-almost anything ("0", "0 MWh", "12 am"); `tools/measure_tracing.py` measures how often invented numbers pass. It
+almost anything ("0", "0 MWh"); `tools/measure_tracing.py` measures how often invented numbers pass. It
 also rejects some true sentences: a space as thousands separator ("1 482"), a complement computed by the model (78.5 %
 for 1 - 0.215). The evidence list, which ties a value to one field of one result, is the stronger check.
 """
@@ -164,36 +165,23 @@ class Report(BaseModel):
 
 
 # --- numbers ----------------------------------------------------------------------------------------------------
-# Month names are matched capitalised, as English writes them, so that "87 may come" stays a number.
-MONTH = (
-    r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
-    r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b\.?"
+# The only date form left out of the count is ISO (2019-02-11, 2019-02, 2019-02-11 07:30), which cannot be mistaken
+# for a quantity; the model is told to write dates that way. A date in words counts its numbers like any figure:
+# they pass when they are the year, month, day or time of a date in a cited result or the question. Earlier versions
+# exempted dates in words and years by pattern; three reviews in a row found sentences where the pattern swallowed a
+# real figure ("In February 12 consecutive days..."), because what may follow a date cannot be listed.
+ISO_DATE = re.compile(
+    r"(?<![\d.,])\b((?:19|20)\d{2})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?"
+    r"(?:[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?)?\b(?![.,]\d)"
 )
-DAY = r"(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?"
-YEAR = r"(?:19|20)\d{2}"
-QUANTITY = (
-    r"(?![.,]\d)(?!\s*(?i:%|％|per\s?cent\b|percent|pp\b|k?wh\b|mwh\b|kw\b|°|hours?\b|h\b|days?\b|nights?\b"
-    r"|weeks?\b|extra\b|more\b|less\b|fewer\b|times\b|units?\b|readings?\b|x\b))"
-)
-"""after a would-be date or year: not followed by a unit or a word that makes it a quantity ("January 28 %",
-"2019 kWh"), nor by more digits"""
-START = r"(?<![\d.,])"
-"""before a would-be date: not the end of another number ("0.12 May")"""
-DATES = [
-    re.compile(
-        rf"{START}\b{YEAR}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?:[T ]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?\b"
-        + QUANTITY
-    ),
-    re.compile(rf"{START}\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:{YEAR}|\d{{2}})\b{QUANTITY}"),
-    re.compile(rf"{START}\b{DAY}(?:\s*[-–]\s*{DAY})?\s+{MONTH}{QUANTITY}"),  # 11 February, 2-3 February
-    re.compile(rf"\b{MONTH}\s+{DAY}\b{QUANTITY}"),  # February 11
-]
 CONSTANTS = re.compile(
     r"\bCO2\b|/m[23]\b|\bm[23]\b|\bISO\s?50001\b|\b24/7\b|\b24 hours a day\b|\b7 days a week\b"
-    r"|(?<![\d.,])\b15\s?°\s?C\b|\bQ[1-4]\b"
+    r"|\bbelow 15\s?°\s?C\b|\bQ[1-4]\b"
 )
-"""units, a standard's name, round-the-clock, the degree-day base the tools state (15 °C), quarters"""
-TIME = re.compile(r"\b([01]?\d|2[0-4]):([0-5]\d)\b|\b(1[0-2]|0?[1-9])\s?(am|pm)\b", re.IGNORECASE)
+"""units, a standard's name, round-the-clock, the degree-day base as the tools state it ("below 15 °C"), quarters"""
+TIME = re.compile(
+    r"(?<![\d.,])\b(?:([01]?\d|2[0-3]):([0-5]\d)(?:\s?(am|pm)\b)?|(1[0-2]|0?[1-9])\s?(am|pm)\b)", re.IGNORECASE
+)
 NUMBER = re.compile(
     r"(?<!\d)(\.\d+|\d+(?:[.,]\d+)*)"
     r"(\s?(?:%|％|percentage points?\b|per\s?cent\b|pp\b))?(\s?MWh\b)?",
@@ -213,8 +201,8 @@ class Cited:
 
 def _parse(token: str) -> list[tuple[float, float]]:
     """A number token as (value, tolerance) pairs: commas and dots read as thousands or decimal separators where
-    that is unambiguous, otherwise each part counts as its own number. A whole number ending in zeros is read at its
-    significant figures (about 1,500 for 1,482), within 5 % of it."""
+    that is unambiguous (1,234.5 and 1.234,5 alike), otherwise each part counts as its own number. A whole number
+    ending in zeros is read at its significant figures (about 1,500 for 1,482), within 5 % of it."""
 
     def plain(whole: str, fraction: str = "") -> tuple[float, float]:
         value = float(f"{whole or 0}.{fraction}" if fraction else whole)
@@ -223,16 +211,21 @@ def _parse(token: str) -> list[tuple[float, float]]:
         zeros = len(whole) - len(whole.rstrip("0")) if whole.strip("0") else 0
         return value, max(0.5, min(0.5 * 10**zeros, 0.05 * value))
 
+    def grouped(groups: list[str]) -> bool:
+        return 1 <= len(groups[0]) <= 3 and all(len(g) == 3 for g in groups[1:])
+
     if token.startswith("."):
         return [plain("0", token[1:])]
     if "," in token and "." in token:
-        whole, _, fraction = token.rpartition(".")
-        groups = whole.split(",")
-        if "," in whole and "," not in fraction and "." not in whole and all(len(g) == 3 for g in groups[1:]):
+        decimal = "," if token.rfind(",") > token.rfind(".") else "."
+        thousands = "." if decimal == "," else ","
+        whole, _, fraction = token.rpartition(decimal)
+        groups = whole.split(thousands)
+        if decimal not in whole and len(groups) > 1 and grouped(groups):
             return [plain("".join(groups), fraction)]
     elif "," in token:
         groups = token.split(",")
-        if all(len(g) == 3 for g in groups[1:]):
+        if len(groups) > 1 and grouped(groups):
             return [plain("".join(groups))]
         if len(groups) == 2:
             return [plain(groups[0], groups[1])]  # a decimal comma: 0,87
@@ -241,31 +234,31 @@ def _parse(token: str) -> list[tuple[float, float]]:
         return [plain(whole, fraction)]
     elif "." in token:
         groups = token.split(".")
-        if all(len(g) == 3 for g in groups[1:]):
+        if grouped(groups):
             return [plain("".join(groups))]
     parts = re.split(r"[.,]", token)
     return [plain(part) for part in parts if part]
 
 
-def numbers_in(text: str, years: Collection[int] = (), refs: Collection[str] = ()) -> list[Cited]:
-    """The figures in a text. Left out: valid dates (ISO, 04.03.2019, 11 February, 2-3 February), a year that is
-    one of the investigation's years, refs of results that exist, and a few constants (units, ISO 50001, 24/7, the
-    15 °C degree-day base, quarters). Times count as hours (07:30 as 7.5, 5 pm as 17). Every other run of digits
-    counts, glued to letters or not."""
+def numbers_in(text: str, refs: Collection[str] = ()) -> list[Cited]:
+    """The figures in a text. Left out: ISO dates, refs of results that exist, and a few constants (units, ISO
+    50001, round-the-clock, the 15 °C degree-day base, quarters). Times count as hours (07:30 as 7.5, 5:15 pm as
+    17.25). Every other run of digits counts, glued to letters or not, a date in words included."""
     out: list[Cited] = []
-    for pattern in DATES:
-        text = pattern.sub(" ", text)
+    text = ISO_DATE.sub(" ", text)
     text = CONSTANTS.sub(" ", text)
     text = re.sub(r"\b[rdm]\d{1,3}\b", lambda m: " " if m.group(0) in refs else m.group(0), text)
-    text = re.sub(rf"{START}\b{YEAR}\b{QUANTITY}", lambda m: " " if int(m.group(0)) in years else m.group(0), text)
 
     def hours(m: re.Match[str]) -> str:
         if m.group(1) is not None:
-            value, tolerance = int(m.group(1)) + int(m.group(2)) / 60, 1 / 120
+            hour, minute, half = int(m.group(1)), int(m.group(2)), m.group(3)
+            tolerance = 1 / 120
         else:
-            value = int(m.group(3)) % 12 + (12 if m.group(4).lower() == "pm" else 0)
+            hour, minute, half = int(m.group(4)), 0, m.group(5)
             tolerance = 0.5
-        out.append(Cited(m.group(0), value, tolerance, False, hour=True))
+        if half:
+            hour = hour % 12 + (12 if half.lower() == "pm" else 0)
+        out.append(Cited(m.group(0), hour + minute / 60, tolerance, False, hour=True))
         return " "
 
     text = TIME.sub(hours, text)
@@ -275,11 +268,6 @@ def numbers_in(text: str, years: Collection[int] = (), refs: Collection[str] = (
             scale = 1000.0 if mwh else 1.0
             out.append(Cited(m.group(0).strip(), value * scale, tolerance * scale, percent))
     return out
-
-
-def years_in(*texts: str) -> set[int]:
-    """The years of the dates written in these texts: a year alone counts as a date only if it is one of these."""
-    return {int(y) for text in texts for y in re.findall(rf"\b({YEAR})-\d{{2}}\b", text)}
 
 
 def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
@@ -294,13 +282,23 @@ def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
         yield key, obj
 
 
-RELATIVE = re.compile(r"share|change|ratio|relative|daily_error")
-"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %), matched on the field's
-path (relative_gap_vs_cold.value is one); a heating slope's standard error is not one, a share's is"""
+def relative(path: str) -> bool:
+    """A field holding a relative value, which a report may write as a percentage (0.12 as 12 %): its name has the
+    word share, change or ratio (a share's standard error too), it is the model's daily_error, or it is the value or
+    standard error of a relative_* object (relative_gap_vs_cold.value). A heating slope's standard error is not one,
+    nor a count of days."""
+    parts = path.split(".")
+    words = set(parts[-1].split("_"))
+    if words & {"share", "change", "ratio"} or parts[-1] == "daily_error":
+        return True
+    return len(parts) > 1 and "relative" in parts[-2].split("_") and parts[-1] in ("value", "standard_error")
 
 
-HOUR = re.compile(r"(?<!per_)hour$")
-"""fields holding a time of day (start_hour, largest.hour), which a report may write as a time; kWh per hour is not"""
+def hour_field(path: str) -> bool:
+    """A field holding a time of day (start_hour, largest.hour), which a report may write as a time; kWh per hour and
+    hour counts are not."""
+    leaf = path.split(".")[-1]
+    return leaf == "hour" or (leaf.endswith("_hour") and not leaf.endswith("per_hour"))
 
 
 @dataclass(frozen=True)
@@ -310,24 +308,33 @@ class Known:
     hour: bool = False
 
 
+def date_parts(text: str) -> list[Known]:
+    """The year, month and day of every ISO date in a text, and its time of day: a report may repeat a date of a
+    cited result or of the question in words ("3 February 2019 at 11:47")."""
+    out = []
+    for m in ISO_DATE.finditer(text):
+        out += [Known(float(m.group(k)), False) for k in (1, 2, 3) if m.group(k)]
+        if m.group(4):
+            out.append(Known(int(m.group(4)) + int(m.group(5)) / 60, False, hour=True))
+    return out
+
+
 def corpus(results: Iterable[object], request: str = "") -> list[Known]:
-    """Every number in the given results: numeric values, and figures inside text (a document, an error message);
-    and the figures of the request itself (the site's id). Figures in text keep the percentage they were written
-    with; a numeric field may be read as a percentage only if it holds a relative value."""
-    chosen = list(results)
-    strings = [request] + [str(leaf) for _, leaf in leaves(chosen) if isinstance(leaf, str)]
-    years = years_in(*strings)
+    """Every number in the given results and the question: numeric values, figures inside text (a document, an
+    error message), and the parts of their ISO dates. Figures in text keep the percentage they were written with; a
+    numeric field may be read as a percentage only if it holds a relative value, as a time only if it holds one."""
 
     def from_text(text: str) -> list[Known]:
-        return [Known(c.value / 100 if c.percent else c.value, c.percent, c.hour) for c in numbers_in(text, years)]
+        figures = [Known(c.value / 100 if c.percent else c.value, c.percent, c.hour) for c in numbers_in(text)]
+        return figures + date_parts(text)
 
     out = from_text(request)
-    for key, leaf in leaves(chosen):
+    for key, leaf in leaves(list(results)):
         if isinstance(leaf, bool) or leaf is None:
             continue
         if isinstance(leaf, int | float):
             if math.isfinite(leaf):
-                out.append(Known(abs(float(leaf)), bool(RELATIVE.search(key)), bool(HOUR.search(key))))
+                out.append(Known(abs(float(leaf)), relative(key), hour_field(key)))
         elif isinstance(leaf, str):
             out += from_text(leaf)
     return out
@@ -413,15 +420,15 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
     problems: list[str] = []
     refs = {e.ref for h in report.hypotheses for e in h.evidence if e.ref in results}
     known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
-    years = years_in(request, *(str(leaf) for _, leaf in leaves(list(results.values())) if isinstance(leaf, str)))
-    cited = [c for text in report.texts() for c in numbers_in(text, years, set(results))]
+    cited = [c for text in report.texts() for c in numbers_in(text, set(results))]
     untraced = [c.text for c in cited if not traced(c, known)]
     if untraced:
         where = "the results this report cites as evidence" if refs else "any result"
         problems.append(
             f"these numbers are not in {where}: " + ", ".join(dict.fromkeys(untraced)) + ". Write numbers only as a "
             "result gives them (rounded, without sign, or a share as a percentage), cite the result they come from as "
-            "evidence, or leave them out."
+            "evidence, or leave them out. Write dates as YYYY-MM-DD: a date in words counts its numbers, and a time "
+            "of day must be one a result gives (start_hour, largest[0].hour)."
         )
     for k, h in enumerate(report.hypotheses):
         for e in h.evidence:

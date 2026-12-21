@@ -4,7 +4,8 @@ On dev cases, the data tools are run on the investigated period, and invented nu
 results a report would typically cite: compare_period alone, compare_period with gap_by_hour, and every data tool
 (an abstention that cites nothing is traced against all of them). Invented numbers, in the forms the guardrail
 reads: whole percentages 1-99, integers 1-500, one-decimal values 0.1-50.0, round-ten percentages, whole-hour times,
-MWh with one decimal, round thousands. No model is called.
+MWh with one decimal, round thousands, small integers 1-31 (a day of a date written in words is one).
+No model is called.
 Usage: uv run python tools/measure_tracing.py [N]   (the first N dev cases, default 20; needs the raw data)
 """
 
@@ -28,6 +29,7 @@ INVENTED: dict[str, list[Cited]] = {
     "whole-hour times 0:00-23:00": [numbers_in(f"{v}:00")[0] for v in range(24)],
     "MWh 0.1-9.9": [numbers_in(f"{v / 10:.1f} MWh")[0] for v in range(1, 100)],
     "round thousands 1,000-100,000": [numbers_in(f"{v:,}")[0] for v in range(1000, 100001, 1000)],
+    "small integers 1-31": [numbers_in(f"February {v}")[0] for v in range(1, 32)],
 }
 SCOPES = {
     "compare_period": ["compare_period"],
@@ -51,7 +53,7 @@ def main() -> None:
                 rates.setdefault((scope, kind), []).append(np.mean([traced(c, known) for c in numbers]))
     print(f"share of invented numbers that pass by chance, mean over {len(cases)} dev cases (min-max):")
     for (scope, kind), values in rates.items():
-        print(f"  cited {scope:30s} {kind:30s} {np.mean(values):5.0%}  ({min(values):.0%}-{max(values):.0%})")
+        print(f"  cited {scope:30s} {kind:29s} {np.mean(values):5.0%}  ({min(values):.0%}-{max(values):.0%})")
 
 
 if __name__ == "__main__":

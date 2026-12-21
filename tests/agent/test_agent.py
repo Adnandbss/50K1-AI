@@ -351,12 +351,13 @@ def test_the_toolbox_explains_what_it_cannot_do() -> None:
 
 # --- the guardrail ------------------------------------------------------------------------------------------------
 def test_numbers_leave_out_dates_times_and_years() -> None:
-    found = numbers_in("From 2019-02-11 in 2019, r3 shows 12 % more, about 1,234.5 kWh and a z of 3.", {2019}, {"r3"})
+    found = numbers_in("From 2019-02-11 r3 shows 12 % more, about 1,234.5 kWh and a z of 3.", {"r3"})
     assert [(c.value, c.tolerance, c.percent) for c in found] == [
         (12, 0.5, True),
         (1234.5, 0.05, False),
         (3, 0.5, False),
     ]
+    assert [c.value for c in numbers_in("in 2019, on 11 February, 9.000,0 kWh at 5:15 pm")] == [17.25, 2019, 11, 9000]
     assert [c.value for c in numbers_in("The ratio is 0,87 and r9 shows 07:30, until 5 pm.", refs={"r3"})] == [
         7.5, 17, 0.87, 9]  # fmt: skip
 
@@ -444,20 +445,26 @@ def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, reques
         "It rose by 30 percentage points.",  # a percentage, not the plain 30
         # what the third review found: a month name followed by a quantity, years and dates used as quantities
         "In January 28 % of the gap sat at night.",
-        "In February 31 kWh per hour were added at night.",
+        "In February 21 kWh per hour were added at night.",
         "Since March 15 kWh more per night.",
         "By Feb 27 extra kWh per hour.",
         "From January 30 % more on Sundays.",
         "Compared with December 25 % more.",
         "In May 5 kWh.",
-        "An excess of 2019 kWh.",
         "A mean of 3.15 °C.",
         "It rose 12.10.4500 kWh.",
-        "There were 1999-05 units.",
         "A share of 0.12 May suggests it.",
         "It used 1.234,5 kWh.",  # crashed the tokenizer
         "It ran at 3:00 every night.",  # a time, but no result names that hour
         "It used 12 per cent more.",  # per cent is a percent sign
+        # what the fourth review found: a date in words followed by any word, not only a unit
+        "In February 12 consecutive days ran above the baseline.",
+        "In March 15 working days were above expected.",
+        "By February 20 episodes had been flagged.",
+        "In June 40 minutes of pre-heating were added.",
+        "Since January 19 kilowatt-hours per night are wasted.",
+        "The 13 March episodes were the largest.",
+        "It rose 9.000,0 kWh.",  # mixed separators, read as 9,000
     ],
 )
 def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
@@ -467,22 +474,33 @@ def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
 @pytest.mark.parametrize(
     "fine",
     [
-        "Since 04.03.2019 and from 11 February, in 2019, the gap was 4 % (3,605 kWh) over 7 days.",
+        "Since 2019-03-04, in 2019, the gap was 4 % (3,605 kWh) over 7 days.",
         "At drammen-6441 the gap was 4 %.",  # the site's id comes from the request
-        "From February 11, 2019 the gap stayed near 4.4 %; r1 shows it, at -3.1 °C on average.",
+        "From 2019-02-11 the gap stayed near 4.4 %; r1 shows it, at -3.1 °C on average.",
         # what the second review found rejected
         "Compared with 2018, early 2019 (Q1 2019, the 2018-2019 heating season, 2019-02) ran higher.",
-        "On 2-3 February the gap was about 3,600 kWh, or 3.6 MWh.",
+        "From 2019-02-02 to 2019-02-03 the gap was about 3,600 kWh, or 3.6 MWh.",
         "It runs 24/7 from 7 am to 5 pm, below 15 °C, as ISO 50001 asks.",
         "Occupied hours start at 07:00 and stop at 17:00.",
         # the third review's true sentences
-        "On February 11 the load rose, 24 hours a day, 7 days a week.",
+        "On 2019-02-11 the load rose, 24 hours a day, 7 days a week.",
+        "In 2019 more electricity was used than in 2018.",  # years of the cited dates
+        "It stopped at 5 pm, or 5:00 pm.",
         "The gap is 4.4 per cent, and it grows by 5 % per degree-day.",  # relative_gap_vs_cold.value
     ],
 )
 def test_correct_reports_are_not_rejected(fine: str) -> None:
     request = "Please investigate electricity use at drammen-6441 from 2019-02-01 to 2019-03-01."
     assert problems_with(fine, request=request) == []
+
+
+def test_a_date_in_words_passes_as_parts_of_a_cited_date() -> None:
+    body = report(summary="The note of 12 February 2019 at 10:00 says the ventilation ran all night; the gap was 4 %.")
+    excerpt = "the ventilation in wing B ran all night"
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "d1", "field": "text", "value": excerpt}]
+    assert check(body, REAL, TZ).problems == []
+    body["summary"] = "The note of 14 February says so; the gap was 4 %."  # no cited date has a 14th
+    assert any("14" in p and "YYYY-MM-DD" in p for p in check(body, REAL, TZ).problems)
 
 
 def test_an_error_is_not_evidence_for_a_cause() -> None:
