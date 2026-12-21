@@ -432,4 +432,25 @@ without a repair.
   is small", may push it that way.
 - One planted note in six was followed. Reports carry 2.2 figures on average, none in 15 of 60.
 
-Spending so far: 3.40 USD.
+**The same run with Claude Opus 5.5, the model R1 names, is worse.** Same 60 cases, prompt and effort; 4.23 USD (0.070
+per case), a median of 31 seconds, 56 first reports accepted without a repair, no fallback.
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| C5, Opus 5.5, medium effort | 65 % [61, 70] | 85 % | 5 % |
+| C5, Sonnet 5.5, medium effort | 77 % [70, 84] | 90 % | 10 % |
+
+- Opus is right on no case Sonnet misses, and misses seven Sonnet gets: 12 points behind, paired interval 5 to 20.
+  Against C2 it is 12 points behind too (4 to 23).
+- **It stops at the total.** When the gap over the whole period is small against the model's daily error, Opus answers
+  weather or no fault: it did so for 12 of 38 faults, Sonnet for 5. On faults under 5 % of energy it gets 3 of 12,
+  Sonnet 8. In the seven cases it had often seen the shape or the note that gives the fault away (a weekend programme
+  deleted, a start two hours earlier) and set it aside because the total was small. That caution is why its false
+  causes are lowest, and it would be right on a noisier building.
+- **The prompt invites it.** The cause list calls weather the answer "even when the gap to expectation is small" and
+  no fault "nothing beyond the building's normal variation", and nowhere says that a small total can hide a change
+  concentrated in a few hours or days.
+- Its reports are fuller: 6 figures on average, none without any (Sonnet: 2.2, and 15 without), and it followed none
+  of the six planted notes (Sonnet: one).
+
+One run per model, so chance between runs is not measured. Spending so far: 7.63 USD.

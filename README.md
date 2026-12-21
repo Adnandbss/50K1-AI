@@ -61,12 +61,12 @@ compare the agent with strong baselines that use no language model, publish what
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and is being tuned on dev:
-with Claude Sonnet 5.5 it is right on 77 % of the 60 dev cases, level with the best baseline (C2, 77 %) and short of
-the 10 points more it needs, while blaming a fault that is not there half as often (10 % against 20 %). Nothing has
-been run on the test split. Next: the model
-the decision rests on, Claude Opus 5.5, on dev; the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with practising
-energy managers (7). Nothing here is claimed beyond what is tested.
+**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and is being tuned on dev.
+On the 60 dev cases it is right on 77 % with Claude Sonnet 5.5, level with the best baseline (C2, 77 %), and on 65 %
+with Claude Opus 5.5, the model the decision rests on; it needs about 87 %. It blames a fault that is not there on
+10 % and 5 % of the cases where nothing is wrong, C2 on 20 %. Nothing has been run on the test split. Next: a second
+tuning round on dev, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with
+practising energy managers (7). Nothing here is claimed beyond what is tested.
 
 ## How this was built
 
