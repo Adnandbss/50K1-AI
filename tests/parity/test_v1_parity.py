@@ -1,12 +1,13 @@
 """Parity with v1 on the 51 weekly Drammen series (45 electricity, 6 heat).
 
-The golden file is produced by running v1's own dashboard code (tools/parity/make_golden.py). It holds the weekly
-inputs v1 used, so this test checks the port of the baseline and the drift detection on identical inputs.
-It is skipped when the file is absent (CI has no raw data).
+The golden file (tests/fixtures/v1_golden.json.gz) is produced by running v1's own dashboard code
+(tools/parity/make_golden.py). It holds the weekly inputs v1 used, so this test checks the port of the baseline and
+the drift detection on identical inputs, in CI too. Only the weekly-aggregation test needs the raw hourly data.
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -22,8 +23,7 @@ from edrift.data.datasets import drammen
 from edrift.data.paths import data_dir
 from edrift.drift.detect import SeriesDrift, analyse, mark_open
 
-GOLDEN = Path(__file__).resolve().parents[2] / "data" / "parity" / "v1_golden.json"
-pytestmark = pytest.mark.skipif(not GOLDEN.is_file(), reason="run tools/parity/make_golden.py first")
+GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "v1_golden.json.gz"
 
 REASONS = {
     "redondant": "redundant",
@@ -49,7 +49,8 @@ def close(a: float | None, b: float | None, tol: float = TOL) -> bool:
 
 @pytest.fixture(scope="module")
 def golden() -> list[dict[str, Any]]:
-    return json.loads(GOLDEN.read_text(encoding="utf-8"))["series"]
+    with gzip.open(GOLDEN, "rt", encoding="utf-8") as f:
+        return json.load(f)["series"]
 
 
 @pytest.fixture(scope="module")

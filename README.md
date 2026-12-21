@@ -43,7 +43,9 @@ Raw data are not in the repository. Download them, then point `EDRIFT_DATA_DIR` 
 - COFACTOR Drammen, 45 public buildings, hourly 2018-2022: [doi:10.5281/zenodo.14752397](https://doi.org/10.5281/zenodo.14752397), CC BY 4.0
 - UCI Steel Industry Energy Consumption, 15-minute 2018: [UCI dataset 851](https://archive.ics.uci.edu/dataset/851), CC BY 4.0
 
-The parity golden file is produced from a local checkout of v1: `uv run python tools/parity/make_golden.py`.
+The parity reference file is in the repository (`tests/fixtures/v1_golden.json.gz`, weekly data derived from
+Drammen under CC BY 4.0, see `tests/fixtures/README.md`), so CI checks parity on every push. It is regenerated from
+a local checkout of v1 with `uv run python tools/parity/make_golden.py`.
 
 On macOS, if `uv run` says `No module named 'edrift'`, the editable install's `.pth` file got the hidden flag
 (Python 3.12 skips hidden `.pth` files): `chflags nohidden .venv/lib/python3.12/site-packages/*.pth`.

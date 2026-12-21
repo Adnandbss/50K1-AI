@@ -12,9 +12,12 @@ used.
 (`tools/parity/v1_golden.js`, run by v1's headless bench), not against a re-reading of it. Result: identical factor
 choices, coefficients and errors to 1e-9, identical 461 drift episodes over 51 weekly series.
 
-**The golden file and the weekly inputs stay out of git.** They are derived from the raw data, which are never
-committed. Cost: CI runs the synthetic tests only; parity runs where the data are. Open question: the data are
-CC BY 4.0, so committing the weekly aggregates with attribution would let CI check parity too.
+**The parity file is committed; raw data are not.** At first the golden file stayed out of git with the raw data,
+so CI could not check parity. Decided on 2026-12-21: commit it (`tests/fixtures/v1_golden.json.gz`, 361 KB). It holds
+weekly aggregates and v1's results only, no hourly reading; the source is CC BY 4.0, so it ships with attribution and
+a note of the changes (`tests/fixtures/README.md`), and stays under that licence, not MIT. The generator writes
+gzip without a timestamp, so regenerating an unchanged result gives identical bytes. Only the test of the weekly
+aggregation itself still needs the raw hourly files, and is skipped in CI.
 
 **Two v1 behaviours made explicit.** Porting found two rules that were not in v1's core code:
 - Reading errors (gap > 10 × max(reference, median reading)) are removed before drift analysis. v1 patched this
