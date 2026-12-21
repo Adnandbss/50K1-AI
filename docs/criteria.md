@@ -367,3 +367,19 @@ dev ones. The limits of addendum 6 on what this proves apply more strongly: clea
 - The baselines are run again on the new cases, and R1 is judged against them.
 - **This is the last change to the cases, the labels and the tools.** Whatever else is found is written down as a limit.
 - The rest of addendum 7 holds: one last dev run if the check passes, then the freeze, then the test split, once.
+
+**The result.** Every split keeps its size, causes, regimes and poisoned cases. New fingerprints: train `660e361f072c…`, dev
+`e3465f85f515…`, test `fda9c189d364…`. The cases use 13, 8 and 21 buildings.
+
+- *Leak audit, on test*: 19 % top-1 from the form of a case, 42 % from the documents' words, 50 % from both; 63 % on the
+  82 cases whose documents explain the cause, 16 % on the others. The start month alone still tells weather from no
+  fault, in 74 of the 87 train and dev cases (80 before). The detector flags 33 % of the no-fault test cases and 40 % of
+  the weather ones, 13 in all for the triage rate. No weather or no-fault test case holds a strong anomaly.
+- *C2 is no better than before on buildings it has not seen*: 66 % top-1 [59, 74] on train with each building left out in
+  turn (`tools/cross_validate.py`), as with the cases of addendum 6. The rule did not make the cases easier for it.
+- *Dev flatters C2.* On the 60 dev cases it now scores 88 % [80, 100], C1 77 %, C2T train-only 73 %. That is 22 points
+  above what it does on train buildings: dev has 8 buildings, and they suit it. **The "about 77 %" and "about 87 %" given
+  so far as the agent's bar were read off dev and are withdrawn.** The best estimate of the bar on the test split is C2's
+  score on unseen buildings plus 10 points, about 76 %, with wide uncertainty. R1 itself is unchanged: it compares the
+  candidates on the same test cases.
+- `benchmark/tuning_check.json` now holds the 32 train cases of the last check, picked by the rule of addendum 7.
