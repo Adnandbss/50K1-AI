@@ -54,8 +54,8 @@ compare the agent with strong baselines that use no language model, publish what
   | C2T, train-only variant | meter data and documents | 73 % | 95 % | 35 % |
 
   These 60 cases sit on 8 buildings that suit C2: on train buildings it has not seen, it is right on 66 %. The agent
-  will need C2's score on the test split plus 10 points, so about 76 % (C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
-  the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
+  will need C2's score on the test split plus 10 points, so about 76 % (C2T or C0 may set it higher).
+  C2T multiplies C2's probabilities by those of a naive Bayes on the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
   the test run it learns from train and dev, where it reads unseen phrasing (42 % top-1 on words alone in the audit),
   and its test score cannot be previewed on dev.
 - **Twelve analysis tools** (drifts, period comparison, profiles, where the gap sits by hour and day type, base load,

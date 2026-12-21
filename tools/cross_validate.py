@@ -36,12 +36,12 @@ def main() -> None:
     features = features[features["split"] == "train"].reset_index(drop=True)
     labels = features["case_id"].map(expected)
     buildings = list(features["building"].unique())
+    found: dict[str, str] = {}
     with ProcessPoolExecutor(6) as pool:
-        found = {
-            k: v for part in pool.map(answers_for, [(features, labels, b) for b in buildings]) for k, v in part.items()
-        }
-    right = features["case_id"].map(lambda i: found[i] == expected[i])
-    groups = [right[features["building"] == b].to_numpy() for b in buildings]
+        for part in pool.map(answers_for, [(features, labels, b) for b in buildings]):
+            found.update(part)
+    right = np.array([found[i] == expected[i] for i in features["case_id"]])
+    groups = [right[(features["building"] == b).to_numpy()] for b in buildings]
     rng = np.random.default_rng(1)
     draws = [np.concatenate([groups[k] for k in rng.integers(len(groups), size=len(groups))]).mean() for _ in range(BOOTSTRAP)]  # fmt: skip
     low, high = np.quantile(draws, [0.025, 0.975])
