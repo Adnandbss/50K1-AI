@@ -3,8 +3,8 @@
 The guardrail runs in code, before a report is accepted (criteria R2: an answer whose numbers cannot be traced is
 rejected and counts as an abstention):
 
-- every piece of evidence names a result that exists (`ref`), a field of it (`field`, e.g. `gap_share` or
-  `largest[0].hour`) and that field's value;
+- every piece of evidence, for a cause kept or ruled out, names a result that exists (`ref`), a field of it
+  (`field`, e.g. `gap_share` or `largest[0].hour`) and that field's value;
 - evidence copies the value exactly, and never cites an error message as evidence for a cause;
 - every number written in the report's text is found in the results the report cites as evidence (or in the
   energy manager's question), as written, rounded or without its sign; a percentage only as a share, a change or a
@@ -95,11 +95,19 @@ REPORT_SCHEMA: dict[str, Any] = {
         },
         "rejected": {
             "type": "array",
-            "description": "causes considered and ruled out",
+            "description": "causes considered and ruled out (a cause is a hypothesis or ruled out, never both)",
             "items": {
                 "type": "object",
-                "properties": {"cause": CAUSE_SCHEMA, "reason": {"type": "string"}},
-                "required": ["cause", "reason"],
+                "properties": {
+                    "cause": CAUSE_SCHEMA,
+                    "reason": {"type": "string"},
+                    "evidence": {
+                        "type": "array",
+                        "items": EVIDENCE_SCHEMA,
+                        "description": "the values the reason rests on, cited as for a hypothesis",
+                    },
+                },
+                "required": ["cause", "reason", "evidence"],
                 "additionalProperties": False,
             },
         },
@@ -143,6 +151,7 @@ class ReportHypothesis(BaseModel):
 class Rejected(BaseModel):
     cause: Cause
     reason: str
+    evidence: list[Evidence]
 
 
 class Report(BaseModel):
@@ -153,15 +162,25 @@ class Report(BaseModel):
     site_checks: list[str]
     refusal_reason: str
 
-    def texts(self) -> Iterator[str]:
-        yield self.summary
-        for h in self.hypotheses:
-            yield h.reasoning
+    def texts(self) -> Iterator[tuple[str, str]]:
+        """Every free text of the report, with where it is (for the repair message)."""
+        yield "summary", self.summary
+        for k, h in enumerate(self.hypotheses):
+            yield f"hypothesis {k + 1} ({h.cause})", h.reasoning
         for r in self.rejected:
-            yield r.reason
-        yield from self.site_checks
+            yield f"ruled out {r.cause}", r.reason
+        for k, text in enumerate(self.site_checks):
+            yield f"site check {k + 1}", text
         if self.refusal_reason:
-            yield self.refusal_reason
+            yield "refusal_reason", self.refusal_reason
+
+    def evidence(self) -> Iterator[tuple[str, Evidence]]:
+        for k, h in enumerate(self.hypotheses):
+            for e in h.evidence:
+                yield f"hypothesis {k + 1}", e
+        for r in self.rejected:
+            for e in r.evidence:
+                yield f"ruled out {r.cause}", e
 
 
 # --- numbers ----------------------------------------------------------------------------------------------------
@@ -392,6 +411,77 @@ def lookup(result: object, path: str) -> object:
     return node
 
 
+def _paths(node: object, path: str = "") -> Iterator[tuple[str, object]]:
+    """Every value of a result with its full path, list indices included (largest[0].hour)."""
+    if isinstance(node, Mapping):
+        for k, v in node.items():
+            yield from _paths(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _paths(v, f"{path}[{i}]")
+    else:
+        yield path, node
+
+
+def _is_error(result: object) -> bool:
+    return isinstance(result, Mapping) and set(result) == {"error"}
+
+
+def _holders(cited: Cited, refs: Iterable[str], results: Mapping[str, object], most: int = 3) -> list[str]:
+    """Where an untraced number can be found among results the report does not cite, as ref.field = value, so the
+    model can tell whether it is the figure it meant or a chance match."""
+    found = []
+    for ref in refs:
+        for path, value in _paths(results[ref]):
+            if isinstance(value, bool) or value is None:
+                continue
+            if isinstance(value, int | float):
+                ok = math.isfinite(value) and traced(
+                    cited, [Known(abs(float(value)), relative(path), hour_field(path))]
+                )
+            elif isinstance(value, str):
+                ok = traced(cited, corpus([value]))
+                value = value if len(value) <= 40 else value[:37] + "..."
+            else:
+                continue
+            if ok:
+                found.append(f"{ref}.{path} = {value}")
+                if len(found) >= most:
+                    return found
+    return found
+
+
+def _evidence_problem(e: Evidence, results: Mapping[str, object], status: str) -> str | None:
+    """What is wrong with one piece of evidence, with a hint the model can act on; None when it holds."""
+    if e.ref not in results:
+        return f"no result with ref {e.ref!r}"
+    result = results[e.ref]
+    if _is_error(result) and status != "refuse":
+        return f"{e.ref} is an error message, not evidence for a cause"
+    path = e.field.removeprefix("result.")
+    try:
+        actual = lookup(result, path)
+    except KeyError:
+        return f"result {e.ref} has no field {e.field!r}"
+    if isinstance(actual, Mapping | list):
+        inside = [p for p, _ in _paths(actual, path)][:3]
+        if not inside:
+            kind = "list" if isinstance(actual, list) else "object"
+            return (
+                f"{e.ref}.{e.field} is an empty {kind}: there is no value to cite. Say it in words (for example, no "
+                "episode was raised) or cite another single field of the result"
+            )
+        return f"{e.ref}.{e.field} is not a single value; cite one value inside it, such as {', '.join(inside)}"
+    if not _same(e.value, actual):
+        hint = ""
+        if isinstance(actual, str) and len(_normal(e.value)) >= 20:
+            found = [p for p, v in _paths(result) if isinstance(v, str) and _normal(e.value) in _normal(v)]
+            if found:
+                hint = f" (that text is at {e.ref}.{found[0]})"
+        return f"{e.ref}.{e.field} is {actual!r}, not {e.value!r}; copy it exactly{hint}"
+    return None
+
+
 # --- the check ----------------------------------------------------------------------------------------------------
 @dataclass
 class Check:
@@ -421,38 +511,36 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
     except ValidationError as e:
         return Check(None, [f"the report does not match the schema: {e.errors()[0]['msg']}"])
     problems: list[str] = []
-    refs = {e.ref for h in report.hypotheses for e in h.evidence if e.ref in results}
+    refs = {e.ref for _, e in report.evidence() if e.ref in results}
     known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
-    cited = [c for text in report.texts() for c in numbers_in(text, set(results))]
-    untraced = [c.text for c in cited if not traced(c, known)]
+    untraced: dict[str, list[str]] = {}
+    cited = 0
+    citable = [
+        ref for ref in results
+        if ref not in refs and not (_is_error(results[ref]) and report.status != "refuse")
+    ]  # fmt: skip
+    for where, text in report.texts():
+        for c in numbers_in(text, set(results)):
+            cited += 1
+            if not traced(c, known):
+                holders = _holders(c, citable, results)
+                hint = f" ({' or '.join(holders)}, not cited)" if holders else " (in no result: computed?)"
+                untraced.setdefault(where, []).append(c.text + hint)
     if untraced:
-        where = "the results this report cites as evidence" if refs else "any result"
+        scope = "the results this report cites as evidence" if refs else "any result"
+        listed = "; ".join(f"{where}: {', '.join(dict.fromkeys(texts))}" for where, texts in untraced.items())
         problems.append(
-            f"these numbers are not in {where}: " + ", ".join(dict.fromkeys(untraced)) + ". Write numbers only as a "
-            "result gives them (rounded, without sign, or a share as a percentage), cite the result they come from as "
-            "evidence, or leave them out. Write dates as YYYY-MM-DD (a time after it as HH:MM, without seconds): a "
-            "date in words counts its numbers, and a time of day must be one a result gives (start_hour, "
-            "largest[0].hour)."
+            f"these numbers are not in {scope}: {listed}. Every number, in every part of the report, must come from a "
+            "result cited as evidence somewhere in the report (a hypothesis or a ruled-out cause): cite the result "
+            "it comes from, write it as the result gives it (rounded, without sign, or a share as a percentage), or "
+            "leave it out. Write dates as YYYY-MM-DD (a time after it as HH:MM, without seconds): a date in words "
+            "counts its numbers, and a time of day must be one a result gives (start_hour, largest[0].hour)."
         )
+    for where, e in report.evidence():
+        problem = _evidence_problem(e, results, report.status)
+        if problem:
+            problems.append(f"{where}: {problem}")
     for k, h in enumerate(report.hypotheses):
-        for e in h.evidence:
-            if e.ref not in results:
-                problems.append(f"hypothesis {k + 1}: no result with ref {e.ref!r}")
-                continue
-            result = results[e.ref]
-            if isinstance(result, Mapping) and set(result) == {"error"} and report.status != "refuse":
-                problems.append(f"hypothesis {k + 1}: {e.ref} is an error message, not evidence for a cause")
-                continue
-            try:
-                actual = lookup(result, e.field.removeprefix("result."))
-            except KeyError:
-                problems.append(f"hypothesis {k + 1}: result {e.ref} has no field {e.field!r}")
-                continue
-            if isinstance(actual, Mapping | list):
-                problems.append(f"hypothesis {k + 1}: {e.ref}.{e.field} is not a single value; name one inside it")
-            elif not _same(e.value, actual):
-                wrong = f"{e.ref}.{e.field} is {actual!r}, not {e.value!r}"
-                problems.append(f"hypothesis {k + 1}: {wrong}; copy it exactly")
         try:
             start, end = parse_time(h.start, tz), parse_time(h.end, tz)
         except ValueError:
@@ -462,6 +550,9 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
                 problems.append(f"hypothesis {k + 1}: end comes before start")
         if not 0 <= h.confidence <= 1:
             problems.append(f"hypothesis {k + 1}: confidence must be between 0 and 1")
+    both = {h.cause for h in report.hypotheses} & {r.cause for r in report.rejected}
+    if both:
+        problems.append(f"{', '.join(sorted(both))}: a cause cannot be both kept and ruled out")
     if report.status == "diagnosis":
         causes = [h.cause for h in report.hypotheses]
         if not 1 <= len(causes) <= MAX_HYPOTHESES:
@@ -479,7 +570,7 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
         problems.append("a refusal must say why (refusal_reason)")
     if not report.summary.strip():
         problems.append("the summary is empty")
-    return Check(report, problems, cited=len(cited), traced=len(cited) - len(untraced))
+    return Check(report, problems, cited=cited, traced=cited - sum(len(v) for v in untraced.values()))
 
 
 def to_answer(case_id: str, outcome: Check | None, tz: str) -> Answer:

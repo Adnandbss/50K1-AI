@@ -578,3 +578,51 @@ def test_a_stream_that_ends_early_counts_its_worst_case(meter: CostMeter) -> Non
 def test_no_schema_uses_a_union_type() -> None:
     text = json.dumps([s.input_schema for s in SPECS] + [REPORT_SCHEMA])
     assert "anyOf" not in text and '"null"' not in text
+
+
+# --- what the first paid probe showed (dev tuning) -----------------------------------------------------------------
+def test_a_ruled_out_cause_carries_its_own_evidence() -> None:
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = CITE_R1
+    reason = "Base load is 90.3 kWh per hour, as expected."
+    body["rejected"] = [{"cause": "step_change", "reason": reason, "evidence": []}]
+    problems = check(body, REAL, TZ).problems
+    assert any("ruled out step_change: 90.3 (r2.base_kwh_per_hour = 90.3, not cited)" in p for p in problems)
+    body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90.3"}]
+    assert check(body, REAL, TZ).problems == []  # cited by the ruled-out cause: traced
+    body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90"}]
+    assert any(
+        p.startswith("ruled out step_change: r2.base_kwh_per_hour is 90.3") for p in check(body, REAL, TZ).problems
+    )
+    body["rejected"] = [{"cause": "night_baseload", "reason": "No.", "evidence": []}]
+    assert any("cannot be both kept and ruled out" in p for p in check(body, REAL, TZ).problems)
+
+
+def test_a_computed_number_is_named_as_such() -> None:
+    body = report(summary="The gap was 4 %, about 98 kWh a day more.")
+    body["hypotheses"][0]["evidence"] = CITE_R1
+    assert any("98 (in no result: computed?)" in p for p in check(body, REAL, TZ).problems)
+
+
+def test_evidence_problems_say_how_to_fix_them() -> None:
+    results = {**REAL, "r4": {"entries": [{"text": "Gutter bracket fixed above the entrance."},
+                                          {"text": "Heating curve moved up one step on all circuits."}]}}  # fmt: skip
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r4", "field": "entries", "value": "x"}]
+    assert any("cite one value inside it, such as entries[0].text" in p for p in check(body, results, TZ).problems)
+    quote = "Heating curve moved up one step"
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r4", "field": "entries[0].text", "value": quote}]
+    assert any("(that text is at r4.entries[1].text)" in p for p in check(body, results, TZ).problems)
+
+    results["r5"] = {"episodes": [], "daily_error": 0.2}
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r5", "field": "episodes", "value": "[]"}]
+    assert any(
+        "r5.episodes is an empty list: there is no value to cite" in p for p in check(body, results, TZ).problems
+    )
+
+
+def test_the_hint_never_points_to_an_error() -> None:
+    results = {**REAL, "r9": {"error": "only 73 days of history before the period"}}
+    body = report(summary="The gap was 4 % over 73 days.")
+    body["hypotheses"][0]["evidence"] = CITE_R1
+    assert any("73 (in no result: computed?)" in p for p in check(body, results, TZ).problems)

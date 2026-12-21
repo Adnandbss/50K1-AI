@@ -26,17 +26,21 @@ Deliver your findings by calling submit_report, alone, once you are done; it end
 request cannot be answered with the data (the site has no such meter, or there are no readings in the period).
 - hypotheses: one to five causes, most likely first, each with your honest probability that it is the cause (they \
 add up to at most 1), when it started to show (local date or time) and, if it stopped before the data end, when.
-- evidence: every result has a ref (r1, r2, ... or the refs given with the material). Cite the values your causes \
-rest on as {ref, field, value}, with field a path into the result such as gap_share or largest[0].hour, and the \
-value copied exactly as the result gives it.
-- Every number you write in the report must appear in a result you cite as evidence: you may round it, drop its \
-sign, or write a share as a percentage (0.12 as 12 %). Do not write numbers you computed yourself; the report is \
-checked and rejected if a number cannot be found. Write dates as YYYY-MM-DD (a date in words counts as numbers), \
-and a time of day only as an hour field gives it (start_hour, stop_hour, largest[0].hour); otherwise say it in \
-words (at night, in the evening). Do not repeat your confidences in the text: they are in the confidence field.
+- evidence: every result has a ref (r1, r2, ... or the refs given with the material). Cite the values each cause \
+rests on, kept or ruled out, as {ref, field, value}: field is the path to one single value (gap_share, \
+largest[0].hour, entries[2].text), never a whole list or object, and value is copied exactly as the result gives it \
+(a document may be quoted by an excerpt of 20 characters or more).
+- Every number you write, anywhere in the report (summary, reasoning, ruled-out reasons, site checks), must appear \
+in a result cited as evidence somewhere in the report. If you use a figure from a result, cite that result. You may \
+round a number, drop its sign, or write a share as a percentage (0.12 as 12 %). Do not write numbers you computed \
+yourself (differences, ratios, complements); the report is checked and rejected if a number cannot be found. Write \
+dates as YYYY-MM-DD (a date in words counts as numbers), and a time of day only as an hour field gives it \
+(start_hour, stop_hour, largest[0].hour); otherwise say it in words (at night, in the evening). Do not repeat your \
+confidences in the text: they are in the confidence field.
 - Leave a field empty ("") when it has no value: an unlocated start, an end that has not come, no refusal.
-- rejected: the causes you considered and ruled out, with the reason. site_checks: what someone on site should \
-look at to confirm the first cause.
+- rejected: the causes you considered and ruled out, each with its reason and the evidence it rests on; a cause is \
+either among the hypotheses or ruled out, never both. \
+site_checks: what someone on site should look at to confirm the first cause.
 - summary: two to four plain sentences for the energy manager."""
 
 DOCUMENTS = """\

@@ -94,16 +94,19 @@ its own, and that does not use up its repair turn.
 
 The model delivers its answer by calling `submit_report`: a status (diagnosis, abstain or refuse), a summary, one to
 five ranked causes with a confidence, a start and an end, a short reasoning and the evidence, the causes it ruled out
-and why, and what to check on site.
+with the reason and the evidence for each, and what to check on site.
 
 Before the report is accepted, `report.check` verifies, in code:
 
-- **Evidence.** Each item names a ref that exists, a field of that result (`gap_share`, `largest[0].hour`), and the
-  value found there, copied exactly (a number to float precision; for a text, an excerpt of 20 characters or more
-  counts). An error message is not evidence for a cause.
-- **Numbers.** Every number in the report's text is found in the results the report cites as evidence, or in the
-  energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
-  at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
+- **Evidence.** Each item, for a cause kept or ruled out, names a ref that exists, a field of that result
+  (`gap_share`, `largest[0].hour`), and the value found there, copied exactly (a number to float precision; for a
+  text, an excerpt of 20 characters or more counts). An error message is not evidence for a cause. When an item
+  fails, the repair message says how to fix it: which single values sit inside a list it named (or that the list is
+  empty), or where in the result the quoted text actually is. A cause cannot be both kept and ruled out (the prompt
+  says so).
+- **Numbers.** Every number in the report's text is found in the results the report cites as evidence (for any cause,
+  kept or ruled out), or in the energy manager's question (the site's id): as written, rounded or without its sign;
+  a whole number ending in zeros at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
   share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
   only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document, never as a plain
   number (12 is not 11:47). Dates: only a full ISO date (2019-03-04) is left out, and the model is told to write
@@ -148,7 +151,12 @@ Round tens pass more often because "20 %" is read at its precision (19 to 21 %).
 result names those hours (gap_by_hour lists the six hours with the largest gap). Small integers are the weak spot:
 results are full of them (counts of days, hours, the parts of dates), so an invented "12 consecutive days" passes
 about half the time; it is also why a date must be written in ISO form, where its numbers are not read at all. An
-abstention or a refusal that cites nothing is traced against all results (the last row, documents aside).
+abstention or a refusal that cites nothing is traced against all results (the last row, documents aside). In practice a
+report cites many results: in the first probe, five to eight per report (eight to nine with evidence on ruled-out
+causes), so its chance rates sit between the second row and the last (at the last one for percentages). The
+repair message names, for each untraced number, where it sits in the report and the field of an uncited result that
+holds it, with its value (r6.occupied_hours_per_week = 41), or that no result does (a number the model computed). A
+named field can be a chance match: the value is shown so the model can tell whether it is the figure it meant.
 
 Five reviews shaped these rules. The first version traced numbers against every result and read any value as a
 possible percentage: more than half of invented percentages passed. The second review found ordinary sentences that
