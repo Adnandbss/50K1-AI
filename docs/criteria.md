@@ -337,3 +337,33 @@ review, and before any further run. Nothing has been run on the test split.
   right cause was first on 9 of the 14 small faults answered. Two small faults (train-086, train-150) have no answer,
   the account having run out of credit; they are not run again, since they cannot change the outcome. The one
   revision has not been written.
+
+## Addendum 8 (2026-12-21): the last change to the benchmark
+
+Written after the first check of addendum 7 failed, and before any case was generated under it. A reader should know that
+order: this changes the cases after a result that went against the agent. Nothing has been run on the test split.
+
+**Why.** The three false alarms that failed the check describe changes the buildings really went through, uninjected: working
+days starting an hour earlier than the weeks before and than the same weeks of 2018, or a rise of about 20 % in
+working hours over the last weeks. Addendum 6 looks at how much energy a building uses, not when. By the first test
+below, working hours had moved in 20 of the 87 weather and no-fault cases of train and dev. With labels like that,
+R2's floor on false causes (20 %) could fail a candidate for being right.
+
+**Two rules added to addendum 6's**, on the unmodified data and for every cause alike (traps aside), set on train and dev:
+
+6. the working hours did not move: the median hour at which working days start, or stop, does not differ by an hour or
+   more, in the same direction, both from the same number of days just before and from the same weeks a year earlier.
+   Asking for both leaves out seasonal hours and most of the noise of a measure that jumps by whole hours;
+7. no week of the requested period is more than 15 % away from expectation.
+
+About three quarters of the windows that pass addendum 6 pass these too, on 13 of the 14 train buildings and 7 of the 9
+dev ones. The limits of addendum 6 on what this proves apply more strongly: cleaner buildings than real ones.
+
+**What follows.**
+
+- The failed check stays recorded as failed. Its prompt, unchanged, is checked **once more**, with the same rule for picking
+  32 train cases among the new ones and the same pass mark. In exchange for this second chance, no revision is left: if
+  it fails, the prompt goes back to the one the first two dev runs used, and is frozen.
+- The baselines are run again on the new cases, and R1 is judged against them.
+- **This is the last change to the cases, the labels and the tools.** Whatever else is found is written down as a limit.
+- The rest of addendum 7 holds: one last dev run if the check passes, then the freeze, then the test split, once.
