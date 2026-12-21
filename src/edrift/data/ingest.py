@@ -2,7 +2,9 @@
 
 A customer file comes with no mapping: the reader finds the table, the timestamps, the energy columns and an outdoor
 temperature by itself, and every guess goes into an `IngestReport` in plain English so a person can check it.
-Nothing is silently fixed: rows dropped, intervals filled with NaN and counter resets are counted and reported.
+The rule above all others: never return a plausible but wrong `Site` without a word. Whatever the file leaves open
+(time zone, decimal mark, Wh or kWh, day or month first) is settled by the most likely reading *and* stated as an
+assumption, with what a wrong guess would cost. Rows dropped, intervals left empty and counter resets are counted.
 
 Decisions, in reading order:
 
@@ -12,16 +14,19 @@ Decisions, in reading order:
   dates is read. Title blocks are skipped: data starts at the first run of five rows made mostly of numbers and
   dates, and the header is the fullest text row among the (at most three) rows just above, which also give unit
   hints such as a `kWh` line under the names.
-- **Decimal mark.** A comma when cells such as `12,5` outnumber cells such as `12.5`; the other mark is then a
-  thousands separator and removed.
+- **Decimal mark,** decided on text numbers in rows that have a timestamp (Excel cells stored as text included).
+  `12,5`, `0,125` or `1234,567` can only be decimals. `1,336` alone cannot be told from one thousand three hundred
+  and thirty-six: if the same column also holds plain integers below 1000, or `1,234,567`, the comma groups
+  thousands; otherwise it is read as decimal. Either way the report says which and why.
 - **Timestamps.** In order: one column of date-times (ISO first, then day-first or month-first, whichever parses
-  more cells and gives the more regular spacing); a column of Excel serial dates (numbers 20000-80000 spaced by
-  whole minutes); a date column plus a time column (`HH:MM`, Excel times, or ranges such as `00:00-00:15`).
-  `24:00` is read as midnight of the next day. Rows whose timestamp does not parse (footers, totals) are dropped.
-- **Time zone.** Stamps with an offset are converted directly. Naive stamps are local time in `local_tz`: at the
-  autumn clock change the first of two equal stamps is summer time and the second winter time; a stamp in the
-  spring gap is impossible on a local clock, so a file that has them and never repeats an hour is read as
-  standard time all year (a fixed offset), as many meters log.
+  more cells and gives the more regular spacing; a tie is read day-first and reported); a column of Excel serial
+  dates (numbers 20000-80000 spaced by whole minutes); a date column plus a time column (`HH:MM`, Excel times, or
+  ranges such as `00:00-00:15`). `24:00` is midnight of the next day. Rows whose timestamp does not parse
+  (footers, totals) are dropped.
+- **Time zone.** Stamps with an offset are converted directly. Naive stamps are local time in `local_tz`, and the
+  report always says so: confirmed when the file follows the zone's clock changes, otherwise with the shift a UTC
+  export or a standard-time logger would suffer. At the autumn change the first of two equal stamps is summer
+  time; a file that has stamps in the spring gap and never repeats an hour is read as standard time all year.
 - **Start or end.** `Site` indexes interval starts. Stamps are read as ends when the evidence says so: `24:00`
   stamps, a header saying end/to/fin/bis, a file that runs from 00:15 to 00:00 instead of 00:00 to 23:45, or a
   second date-time column one step later. Otherwise they are assumed to be starts, and the report says so.
@@ -29,18 +34,23 @@ Decisions, in reading order:
   baseline fits one coefficient per interval of the week). Stamps off the grid by less than half a step are
   snapped to it. Exact duplicate rows are dropped; for a stamp repeated with different values the first row is
   kept. The index is then made regular, so missing intervals become NaN.
-- **Energy.** A column is energy when at least 80 % of its cells are numbers and either its header names an
-  energy unit or word, or it is at least 90 % non-negative with more than three distinct values. Units come from
-  the header (Wh, kWh, MWh, kW, MW, W); without one the column is kWh unless an hour holds more than 20,000 of
-  them, then Wh. Power (kW) is the average over the interval, so kWh = kW x step in hours. A column that almost
-  never decreases is a cumulative counter: it becomes differences between consecutive readings, and a drop (a
-  reset or a meter swap) leaves that interval missing, since its consumption is unknown. Reactive energy,
-  voltages, currents, prices and percentages are excluded by header.
-- **Temperature.** A column whose header says temp, °C, Tout, outdoor, ambient... (not indoor, supply or return)
-  with at least 95 % of values in -40..45 °C (°F converted). Without a header hint, a column with negative values,
-  all in range and smooth, is taken with a warning. With none, weather is all NaN; the baselines fit without it.
+- **Columns,** each given the first role whose rule applies, in this order: not numeric (under 80 % numbers) ->
+  ignored; temperature word in the header -> temperature; reactive energy, voltage, current, price, percentage...
+  -> ignored; energy unit or word (kWh, conso, Verbrauch, forbruk...) -> energy; a time field in the header (step,
+  hour, weekday...) or values equal to the hour, weekday or interval of each row -> ignored as a helper; values
+  shaped like air temperature (in -40..45, smooth) -> temperature when another column is labelled energy, or when
+  some are negative; any other unlabelled column -> ignored when another column is labelled energy, else energy
+  if mostly non-negative, with the doubt reported.
+- **Energy units** come from the header (Wh, kWh, MWh, kW, MW, W). Without one, Wh or kWh is an open question:
+  kWh unless an hour would hold more than 20,000 of them, and the report says what the other reading would mean.
+  Power (kW) is the average over the interval, so kWh = kW x step in hours. A column that almost never decreases
+  is a cumulative counter: it becomes differences between consecutive readings, and a drop (a reset or a meter
+  swap) leaves that interval missing, since its consumption is unknown.
+- **Temperature.** At least 95 % of values in -40..45 °C (°F converted); others are set missing. Indoor, supply
+  and return temperatures are not weather. With no temperature, weather is all NaN; the baselines fit without it.
 - **Meters.** Each energy column is filed under its energy type from the header (electricity, heat, gas,
-  cooling); the first untyped column is assumed to be electricity, and the report says so.
+  cooling). Columns with a unit come before those with only a word, and the first untyped one is assumed to be
+  electricity, which the report says.
 """
 
 from __future__ import annotations
@@ -141,6 +151,7 @@ class _Stamps:
     how: str
     ends_evidence: str | None = None
     starts_evidence: str | None = None
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -292,15 +303,52 @@ def _split_header(cells: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str], in
     return table.reset_index(drop=True), hints, None if header is None else header + 1
 
 
-def _decimal_mark(table: pd.DataFrame) -> str:
-    text = pd.Series(table.to_numpy().ravel()).map(lambda c: c.strip() if isinstance(c, str) else "")
+def _count(text: pd.Series, pattern: str) -> int:
+    return int(text.str.fullmatch(pattern).sum())
 
-    def count(pattern: str) -> int:
-        return int(text.str.fullmatch(pattern).sum())
 
-    strong = count(r"-?\d+,(\d{1,2}|\d{4,})"), count(r"-?\d+\.(\d{1,2}|\d{4,})")
-    comma, point = strong if any(strong) else (count(r"-?\d+,\d+"), count(r"-?\d+\.\d+"))
-    return "," if comma > point else "."
+def _thousands_evidence(text: pd.Series, mark: str) -> bool:
+    """In one column: `1,336` next to plain integers all below 1000, or `1,234,567`: the mark groups thousands."""
+    m = re.escape(mark)
+    if _count(text, rf"-?\d{{1,3}}({m}\d{{3}})+") == 0:
+        return False
+    plain = text[text.str.fullmatch(r"-?\d+")].astype(int).abs()
+    # grouped numbers sit next to integers below 1000; an ungrouped 12345 (a footer total) contradicts grouping
+    return (not plain.empty and bool((plain < 1000).all())) or _count(text, rf"-?\d{{1,3}}({m}\d{{3}}){{2,}}") > 0
+
+
+def _decimal_mark(table: pd.DataFrame) -> tuple[str, str | None, bool]:
+    """Decimal mark of the text numbers, a note when it had to be guessed, and whether any text number was seen.
+
+    `12,5`, `12,5000`, `0,125` or `1234,567` settle it. `1,336` alone does not: a thousands separator or three
+    decimals. A column that also holds plain integers (`892`) or several groups (`1,234,567`) shows a thousands
+    separator.
+    """
+    columns = [table[c].map(lambda x: x.strip() if isinstance(x, str) else "").astype(str) for c in table.columns]
+    # decimal for sure: not three digits after the mark, or a whole part a thousands group cannot have (0, 1234)
+    strong = [
+        sum(_count(t, rf"-?(\d+{m}(\d{{1,2}}|\d{{4,}})|(0|\d{{4,}}){m}\d{{3}})") for t in columns)
+        for m in (r",", r"\.")
+    ]
+    if any(strong):
+        return ("," if strong[0] > strong[1] else "."), None, True
+    weak = [sum(_count(t, rf"-?\d{{1,3}}({m}\d{{3}})+") for t in columns) for m in (r",", r"\.")]
+    if not any(weak):
+        return ".", None, False
+    mark = "," if weak[0] >= weak[1] else "."
+    other = "." if mark == "," else ","
+    example = next(str(v) for t in columns for v in t if re.fullmatch(rf"-?\d{{1,3}}({re.escape(mark)}\d{{3}})+", v))
+    if any(_thousands_evidence(t, mark) for t in columns):
+        note = (
+            f"numbers such as {example!r} have exactly three digits after {mark!r}, and the same column holds "
+            f"plain integers or several groups: {mark!r} read as a thousands separator"
+        )
+        return other, note, True
+    note = (
+        f"every {mark!r} in numbers such as {example!r} is followed by exactly three digits: read as a decimal "
+        f"mark; if it separates thousands, values are 1000x too small"
+    )
+    return mark, note, True
 
 
 # --- timestamps ---------------------------------------------------------------------------------------------------
@@ -327,13 +375,16 @@ def _quiet_to_datetime(text: pd.Series, **kwargs: object) -> pd.Series:
         return pd.to_datetime(text, errors="coerce", **kwargs)  # type: ignore[call-overload]
 
 
-def _parse_datetimes(column: pd.Series) -> tuple[pd.Series, bool] | None:
-    """Date-times from a column of dates or date strings, NaT where a cell does not parse; True if `24:00` seen."""
+def _parse_datetimes(column: pd.Series) -> tuple[pd.Series, bool, str | None] | None:
+    """Date-times from a column of dates or date strings, NaT where a cell does not parse.
+
+    Also: whether `24:00` was seen, and a note when day-first and month-first readings fit equally well.
+    """
     cells = column[column.map(lambda c: not _is_empty(c))]
     if cells.empty:
         return None
     if cells.map(lambda c: isinstance(c, date)).mean() >= 0.9:
-        return _quiet_to_datetime(column.where(column.map(lambda c: isinstance(c, date)))), False
+        return _quiet_to_datetime(column.where(column.map(lambda c: isinstance(c, date)))), False, None
     text = column.map(lambda c: c.strip() if isinstance(c, str) else None).astype("string")
     if text.str.contains(_DATE_TEXT).fillna(False).sum() < 0.9 * len(cells):
         return None
@@ -345,9 +396,18 @@ def _parse_datetimes(column: pd.Series) -> tuple[pd.Series, bool] | None:
         _quiet_to_datetime(text, dayfirst=True, utc=aware),
         _quiet_to_datetime(text, dayfirst=False, utc=aware),
     ]
-    parsed = max(attempts, key=lambda p: (int(p.notna().sum()), _regularity(p)))
+    scores = [(int(p.notna().sum()), _regularity(p)) for p in attempts]
+    best = scores.index(max(scores))
+    parsed = attempts[best]
+    note = None
+    if best == 1 and scores[1] == scores[2] and not attempts[1].equals(attempts[2]):
+        sample = text.dropna().iloc[0]
+        note = (
+            f"dates such as {sample!r} read day-first ({parsed.dropna().iloc[0]:%d %B %Y}); month-first fits the "
+            "file equally well"
+        )
     parsed = parsed.where(~late, parsed + pd.Timedelta(days=1))
-    return parsed, bool(late.any())
+    return parsed, bool(late.any()), note
 
 
 def _excel_serials(numbers: pd.Series) -> pd.Series | None:
@@ -398,14 +458,29 @@ def _has_time_of_day(stamps: pd.Series) -> bool:
 def _find_timestamps(table: pd.DataFrame, hints: dict[str, str], decimal: str) -> _Stamps:
     full: list[tuple[str, pd.Series, bool]] = []
     dates: list[tuple[str, pd.Series]] = []
+    notes: dict[str, str] = {}
     for name in table.columns:
         parsed = _parse_datetimes(table[name])
         if parsed is None or parsed[0].notna().sum() < 0.5 * len(table):
             continue
+        if parsed[2]:
+            notes[name] = parsed[2]
         if _has_time_of_day(parsed[0]):
             full.append((name, parsed[0], parsed[1]))
         else:
             dates.append((name, parsed[0]))
+    found = _pick_timestamps(table, hints, decimal, full, dates)
+    found.notes = [notes[c] for c in found.columns if c in notes]
+    return found
+
+
+def _pick_timestamps(
+    table: pd.DataFrame,
+    hints: dict[str, str],
+    decimal: str,
+    full: list[tuple[str, pd.Series, bool]],
+    dates: list[tuple[str, pd.Series]],
+) -> _Stamps:
     if full:
         return _from_datetime_columns(full, hints)
     for name in table.columns:
@@ -507,8 +582,9 @@ def _to_utc(stamps: pd.Series, tz: str, log: _Log) -> pd.Series:
     if nonexistent.any() and not (occurrence > 0).any():
         offset = _standard_offset(tz, int(stamps[known].iloc[0].year))
         log.assumptions.append(
-            f"the file has stamps that a {tz} clock skips in spring and never repeats an autumn hour: it was read "
-            f"as standard time all year (UTC{offset / HOUR:+g} h)"
+            f"naive timestamps include the hour a {tz} clock skips in spring and never repeat an autumn hour: read "
+            f"as standard time all year (UTC{offset / HOUR:+g} h); a UTC export would be shifted by "
+            f"{abs(offset / HOUR):g} h"
         )
         return (stamps - offset).dt.tz_localize("UTC")
     if nonexistent.any():
@@ -523,7 +599,32 @@ def _to_utc(stamps: pd.Series, tz: str, log: _Log) -> pd.Series:
         log.assumptions.append("at the autumn clock change, the first of two equal stamps was read as summer time")
     dst = all_dst.copy()
     dst[np.flatnonzero(ambiguous.to_numpy())] = (occurrence == 0).to_numpy()
-    return stamps.dt.tz_localize(tz, ambiguous=dst, nonexistent="NaT").dt.tz_convert("UTC")
+    utc = stamps.dt.tz_localize(tz, ambiguous=dst, nonexistent="NaT").dt.tz_convert("UTC")
+    log.assumptions.append(_zone_note(stamps, utc, tz, confirmed=not once.any()))
+    return utc
+
+
+def _zone_note(stamps: pd.Series, utc: pd.Series, tz: str, confirmed: bool) -> str:
+    """How naive stamps were placed in time, and what a wrong guess would cost: always stated, never silent."""
+    offsets = sorted(float(o) for o in ((stamps - utc.dt.tz_localize(None)) / HOUR).dropna().unique())
+    if len(offsets) > 1:
+        if confirmed:
+            return f"naive timestamps read as local time in {tz}, with daylight saving: the file's clock changes match"
+        span = "/".join(f"{o:+g}" for o in offsets)
+        return (
+            f"naive timestamps read as local time in {tz} with daylight saving (UTC{span} h); the autumn hour is not "
+            "repeated, so a logger kept on standard time cannot be ruled out"
+        )
+    offset = offsets[0]
+    standard = _standard_offset(tz, int(utc.dropna().iloc[0].year)) / HOUR
+    risks = [f"a UTC export would be shifted by {abs(offset):g} h"] if offset else []
+    if offset != standard:
+        risks.append(f"a logger kept on standard time by {abs(offset - standard):g} h")
+    risk = "; ".join(risks) if risks else "a UTC export would read the same"
+    return (
+        f"naive timestamps read as local time in {tz} with daylight saving (UTC{offset:+g} h over this file); "
+        f"nothing in the file confirms it: {risk}"
+    )
 
 
 def _time_step(utc: pd.Series) -> pd.Timedelta:
@@ -577,6 +678,7 @@ def _on_grid(utc: pd.Series, step: pd.Timedelta, tz: str, log: _Log) -> pd.Serie
 # --- columns ------------------------------------------------------------------------------------------------------
 
 _UNITS = (
+    (re.compile(r"(?<![a-z])kw\s*/\s*h(?![a-z])"), _Unit("kW/h (read as kWh)", 1.0, False)),
     (re.compile(r"(?<![a-z])mwh(?![a-z])"), _Unit("MWh", 1000.0, False)),
     (re.compile(r"(?<![a-z])kwh(?![a-z])"), _Unit("kWh", 1.0, False)),
     (re.compile(r"(?<![a-z])wh(?![a-z])"), _Unit("Wh", 0.001, False)),
@@ -591,8 +693,13 @@ _NOT_ENERGY = re.compile(
     r"pressure|pression|(?<![a-z])(id|status|flag|quality|code)(?![a-z])"
 )
 _ENERGY_WORD = re.compile(
-    r"energ|énerg|consum|conso|verbrauch|consumo|load|charge|active|wirk|import|usage|elec|élec|heat|chaleur|"
-    r"wärme|gas|gaz|cool|froid"
+    r"energ|énerg|consum|conso|verbrauch|consumo|forbruk|forbrug|förbrukning|load|charge|active|wirk|import|"
+    r"usage|elec|élec|heat|chaleur|wärme|gas|gaz|cool|froid"
+)
+_HELPER = re.compile(
+    r"(?<![a-z])(pas|steps?|intervals?|intervalle|periods?|p[ée]riode|slot|hours?|hr|heures?|stunde|time|zeit|"
+    r"days?|dow|weekday|day of week|jours?|tag|wochentag|dag|ukedag|months?|mois|monat|m[åa]ned|years?|ann[ée]e|"
+    r"jahr|[åa]r|weeks?|semaine|woche|uke|minutes?|min|quarter|row|line|ligne|no|nr|num|number|n°)(?![a-z])"
 )
 _COUNTER_WORD = re.compile(r"index|cumul|counter|compteur|zähler|reading|register|relev|totali|meter read")
 _TEMP_WORD = re.compile(
@@ -620,6 +727,36 @@ class _Column:
     numeric_share: float
 
 
+@dataclass
+class _Context:
+    step: pd.Timedelta
+    ends: bool
+    calendar: dict[str, pd.Series]
+    """fields of each interval's local start (hour of day, weekday...) that a helper column may copy"""
+    labelled: bool
+    """some column names an energy unit or word: unlabelled columns are then not taken as energy"""
+
+
+def _calendar(index: pd.DatetimeIndex, tz: str, step: pd.Timedelta) -> dict[str, pd.Series]:
+    local = index.tz_convert(tz)
+    slot = pd.Series((local.hour * 60 + local.minute) // int(step / pd.Timedelta(minutes=1)), index=index)
+    fields = {
+        "hour of day": local.hour,
+        "weekday": local.day_of_week,
+        "weekday (from 1)": local.day_of_week + 1,
+        "day of month": local.day,
+        "month": local.month,
+        "year": local.year,
+        "week number": local.isocalendar().week.to_numpy(),
+    }
+    series = {name: pd.Series(np.asarray(values, dtype=float), index=index) for name, values in fields.items()}
+    return series | {"interval of the day": slot.astype(float), "interval of the day (from 1)": slot + 1.0}
+
+
+def _has_energy_label(hint: str) -> bool:
+    return bool((_unit(hint) or _ENERGY_WORD.search(hint)) and not _TEMP_WORD.search(hint))
+
+
 def _unit(hint: str) -> _Unit | None:
     return next((unit for pattern, unit in _UNITS if pattern.search(hint)), None)
 
@@ -643,7 +780,7 @@ def _temperature(col: _Column, log: _Log) -> tuple[ColumnReport, pd.Series | Non
         return _ignored(col, f"named like a temperature, but {1 - inside.mean():.0%} of values are outside -40..45 °C")
     why = f"header names a temperature; {inside.mean():.0%} of values in -40..45 °C"
     if not hinted:
-        why = "no header hint, but values are all within -40..45 °C, some negative, and change smoothly"
+        why = "no header hint, but values are all within -40..45 °C and change smoothly, as air temperature does"
         log.warnings.append(f"{col.header!r} was taken as outdoor temperature from its values alone; check it")
     if (~inside).any():
         log.warnings.append(f"{int((~inside).sum())} temperatures outside -40..45 °C set to missing")
@@ -651,11 +788,20 @@ def _temperature(col: _Column, log: _Log) -> tuple[ColumnReport, pd.Series | Non
     return report, values.where(values.between(*TEMP_RANGE))
 
 
-def _looks_like_temperature(col: _Column) -> bool:
+def _looks_like_temperature(col: _Column, step: pd.Timedelta) -> bool:
+    """All values in -40..45, varied, and changing by less than 2 degrees an hour."""
     known = col.numbers.dropna()
-    if known.empty or not (known < 0).any() or not known.between(*TEMP_RANGE).all():
+    if known.nunique() < 10 or not known.between(*TEMP_RANGE).all():
         return False
-    return float(col.numbers.diff().abs().median()) < 1.5
+    return float(col.numbers.diff().abs().median()) * (HOUR / step) < 2.0
+
+
+def _calendar_field(col: _Column, calendar: dict[str, pd.Series]) -> str | None:
+    known = col.numbers.notna()
+    for name, field_values in calendar.items():
+        if (col.numbers[known] == field_values[known]).mean() >= 0.95:
+            return name
+    return None
 
 
 def _is_counter(values: pd.Series, hint: str) -> bool:
@@ -666,9 +812,7 @@ def _is_counter(values: pd.Series, hint: str) -> bool:
     return bool((steps < 0).mean() <= tolerance and (steps > 0).mean() >= 0.5)
 
 
-def _counter_to_intervals(
-    values: pd.Series, ends: bool, header: str, log: _Log
-) -> tuple[pd.Series, list[pd.Timestamp]]:
+def _counter_to_intervals(values: pd.Series, ends: bool, header: str, log: _Log) -> pd.Series:
     """Consumption per interval from cumulative readings; a drop leaves its interval missing."""
     # a reading is the total at its instant: at an interval's start (start stamps) or at its end (end stamps)
     intervals = values.diff() if ends else values.shift(-1) - values
@@ -679,23 +823,37 @@ def _counter_to_intervals(
             f"counter {header!r} fell {len(resets)} time(s) (reset or meter swap) at {shown} UTC; "
             "the consumption of those intervals is unknown and left missing"
         )
-    return intervals.where(intervals >= 0), resets
+    drops = f" except at {len(resets)} drop(s)" if resets else ""
+    log.assumptions.append(
+        f"{header!r} never decreases{drops}: read as a cumulative counter, each reading the total at its stamp; "
+        "converted to differences between consecutive readings"
+    )
+    return intervals.where(intervals >= 0)
 
 
 def _magnitude_unit(values: pd.Series, step: pd.Timedelta, header: str, log: _Log) -> _Unit:
+    """Wh or kWh for a column with no unit: an ambiguity, settled by magnitude and always reported."""
     per_hour = float(values.dropna().median()) * (HOUR / step)
+    question = f"{header!r}: Wh or kWh? No unit in the header"
     if per_hour > WH_PER_HOUR_ABOVE:
-        log.warnings.append(
-            f"{header!r} has no unit in its header; a median of {per_hour:,.0f} per hour is too much for kWh, "
-            "so it was read as Wh"
+        log.assumptions.append(
+            f"{question}; a median of {per_hour:,.0f} per hour is implausible as kWh, so Wh assumed; if the meter "
+            "reads kWh, values are 1000x too small"
         )
-        return _Unit("Wh (from magnitude)", 0.001, False)
-    log.warnings.append(f"{header!r} has no unit in its header; read as kWh per interval (median {per_hour:,.1f}/h)")
+        return _Unit("Wh (assumed from magnitude)", 0.001, False)
+    log.assumptions.append(
+        f"{question}; kWh assumed (median {per_hour:,.1f} per hour); if the meter reads Wh, values are 1000x too large"
+    )
     return _Unit("kWh (assumed)", 1.0, False)
 
 
 def _energy(col: _Column, step: pd.Timedelta, ends: bool, log: _Log) -> tuple[ColumnReport, pd.Series]:
     unit = _unit(col.hint)
+    if unit and "read as" in unit.label:
+        log.assumptions.append(
+            f"{col.header!r}: 'kW/h' is not a unit; read as kWh per interval (if it means average kW, multiply by "
+            f"{step / HOUR:g})"
+        )
     values = col.numbers
     kind: Kind = "interval"
     why = [f"{col.numeric_share:.0%} numeric, {(values.dropna() >= 0).mean():.0%} non-negative"]
@@ -706,7 +864,7 @@ def _energy(col: _Column, step: pd.Timedelta, ends: bool, log: _Log) -> tuple[Co
         log.assumptions.append(f"{col.header!r} ({unit.label}) is the average power over each interval")
     elif _is_counter(values, col.hint):
         kind = "counter"
-        values, _ = _counter_to_intervals(values, ends, col.header, log)
+        values = _counter_to_intervals(values, ends, col.header, log)
         why.append("never decreases except at resets: a cumulative counter, converted to differences")
     if unit is None:
         unit = _magnitude_unit(values, step, col.header, log)
@@ -718,32 +876,55 @@ def _energy(col: _Column, step: pd.Timedelta, ends: bool, log: _Log) -> tuple[Co
     return report, values * unit.to_kwh
 
 
-def _classify(col: _Column, step: pd.Timedelta, ends: bool, log: _Log) -> tuple[ColumnReport, pd.Series | None]:
+def _classify(col: _Column, ctx: _Context, log: _Log) -> tuple[ColumnReport, pd.Series | None]:
+    """The rules run in this order; the first that applies decides the column's role."""
     if col.numeric_share < 0.8 or col.numbers.notna().sum() == 0:
         return _ignored(col, f"not numeric ({col.numeric_share:.0%} of cells are numbers)")
     if _TEMP_WORD.search(col.hint):
         return _temperature(col, log)
     if _NOT_ENERGY.search(col.hint) and not _unit(col.hint):
         return _ignored(col, "header names something other than energy (reactive, electrical, price, weather...)")
-    if _unit(col.hint) or _ENERGY_WORD.search(col.hint):
-        return _energy(col, step, ends, log)
-    known = col.numbers.dropna()
-    if (known >= 0).mean() >= 0.9 and known.nunique() > 3:
-        return _energy(col, step, ends, log)
-    if _looks_like_temperature(col):
+    if _has_energy_label(col.hint):
+        return _energy(col, ctx.step, ctx.ends, log)
+    if _HELPER.search(col.hint):
+        return _ignored(col, "header names a time field (step, hour, day, week...), not energy")
+    if field_name := _calendar_field(col, ctx.calendar):
+        return _ignored(col, f"values equal the {field_name} of each row: a helper column, not energy")
+    if _looks_like_temperature(col, ctx.step) and (ctx.labelled or (col.numbers < 0).any()):
         return _temperature(col, log)
-    return _ignored(col, "no unit or energy word in the header, and not mostly non-negative with varied values")
+    if ctx.labelled:
+        return _ignored(col, "no unit or energy word, while other columns name theirs: not taken as energy")
+    return _unlabelled_energy(col, ctx, log)
+
+
+def _unlabelled_energy(col: _Column, ctx: _Context, log: _Log) -> tuple[ColumnReport, pd.Series | None]:
+    known = col.numbers.dropna()
+    if (known >= 0).mean() < 0.9 or known.nunique() <= 3:
+        return _ignored(col, "no unit or energy word in the header, and not mostly non-negative with varied values")
+    doubt = " Its values would also fit a temperature." if _looks_like_temperature(col, ctx.step) else ""
+    log.assumptions.append(
+        f"{col.header!r} has no unit or energy word, and no other column has one: taken as energy because it is "
+        f"numeric and mostly non-negative.{doubt}"
+    )
+    return _energy(col, ctx.step, ctx.ends, log)
 
 
 def _energy_type(hint: str) -> str | None:
     return next((kind for kind, pattern in _TYPES if pattern.search(hint)), None)
 
 
+def _label_rank(hint: str) -> int:
+    """2: the header gives an energy unit; 1: an energy word; 0: neither."""
+    return 2 if _unit(hint) else 1 if _ENERGY_WORD.search(hint) else 0
+
+
 def _primary_meters(reports: list[ColumnReport], hints: dict[str, str], log: _Log) -> dict[str, str]:
+    """Energy type -> column. Columns with a unit come first, so an unlabelled one never takes a type before them."""
     meters: dict[str, str] = {}
     untyped: list[str] = []
-    for report in reports:
-        if report.role != "energy" or report.name is None:
+    energy = [r for r in reports if r.role == "energy" and r.name is not None]
+    for report in sorted(energy, key=lambda r: -_label_rank(hints[r.column])):
+        if report.name is None:
             continue
         kind = _energy_type(hints[report.column])
         if kind and kind not in meters:
@@ -793,8 +974,8 @@ def ingest(
     log = _Log()
     raw = _read(path)
     table, hints, header_row = _split_header(raw.cells)
-    decimal = "." if raw.file_format == "excel" else _decimal_mark(table)
-    found = _find_timestamps(table, hints, decimal)
+    found = _find_timestamps(table, hints, _decimal_mark(table)[0])  # the mark matters here only for Excel serials
+    log.assumptions.extend(found.notes)
     table, stamps = _chronological(table, found.values, log)
 
     utc = _to_utc(stamps, local_tz, log)
@@ -805,15 +986,27 @@ def ingest(
     utc = _on_grid(utc[usable], step, local_tz, log) - (step if mark == "end" else pd.Timedelta(0))
 
     others = [c for c in table.columns if c not in found.columns]
+    # decided on the rows with a timestamp, so footers and totals do not vote; Excel too: numbers may be text
+    decimal, decimal_note, text_numbers = _decimal_mark(table.loc[usable, others])
+    if decimal_note:
+        log.assumptions.append(decimal_note)
     numbers = pd.DataFrame({c: _to_number(table[c], decimal) for c in others}, index=table.index)[usable]
     frame, counts = _regular_frame(numbers.reset_index(drop=True), utc.reset_index(drop=True), step)
 
     reports = [ColumnReport(column=c, role="timestamp", reason=found.how) for c in found.columns]
     energy: dict[str, pd.Series] = {}
     temperature: pd.Series | None = None
+    index = frame.index
+    assert isinstance(index, pd.DatetimeIndex)
+    ctx = _Context(
+        step=step,
+        ends=mark == "end",
+        calendar=_calendar(index, local_tz, step),
+        labelled=any(_has_energy_label(hints[c]) for c in others),
+    )
     for name in others:
         share = int(numbers[name].notna().sum()) / max(1, _filled(table[name][usable]))
-        report, values = _classify(_Column(name, hints[name], frame[name], share), step, mark == "end", log)
+        report, values = _classify(_Column(name, hints[name], frame[name], share), ctx, log)
         if report.role == "temperature" and temperature is not None:
             report = ColumnReport(column=name, role="ignored", reason="a second temperature column; the first is used")
         elif report.role == "temperature":
@@ -825,7 +1018,6 @@ def ingest(
         details = "; ".join(f"{r.column!r}: {r.reason}" for r in reports if r.role != "timestamp")
         raise ValueError(f"no numeric energy column found ({details or 'no column besides the timestamps'})")
 
-    index = frame.index
     meta = SiteMeta(
         site_id=site_id or path.stem,
         source=f"customer file {path.name}",
@@ -844,7 +1036,7 @@ def ingest(
         file_format=raw.file_format,
         encoding=raw.encoding,
         separator=raw.separator,
-        decimal=decimal if raw.file_format == "csv" else None,
+        decimal=decimal if raw.file_format == "csv" or text_numbers else None,
         sheet=raw.sheet,
         header_row=header_row,
         timestamp=found.how,
