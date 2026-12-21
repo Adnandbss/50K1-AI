@@ -178,3 +178,21 @@ of missing data, with only `days_compared: 0` as a hint (found by review on real
 tool now raises a `ToolError` on a period where the meter has no reading. Results also flag a period that overlaps
 the reference period (where the model was fitted, so the gap looks smaller), and give the gap's occupied and
 unoccupied parts in kWh next to the shares, which can exceed 1 when the two parts have opposite signs.
+
+## Phase 2.5: after an independent hiring-panel review (2026-12-21)
+
+**An outside read changed the plan.** An agent asked to judge the project as four hiring managers would (technical
+recruiter, AI engineer, AI product manager, forward-deployed engineer) found the evaluation rigor rare but saw no
+agent, no demo and no result, and a remaining plan heavy on web interface. The plan was revised
+(kept outside the repository): a combined baseline, failure taxonomy, LLM
+judge measured against the author, raw-file ingestion and an MCP server moved up; the four-screen web app, live
+streaming and isotonic recalibration cut. The repository was renamed 50K1 AI: "ISOFLOW" collided with a well-known
+open-source diagram tool.
+
+**C2T, the combined baseline, and why it is a fusion.** A stack (trees on the tool measures plus out-of-fold naive
+Bayes text probabilities) scored 42 % top-1 on dev, against 67 % for C2 alone. The cause is built into the benchmark:
+each split has its own phrasing, so within train the text model recognises shared sentence frames and looks
+reliable, while on dev it meets new frames; the trees learned to over-trust it. A fixed-weight fusion,
+p_C2 x p_NB^w, learns nothing about that trust: weights 0, 0.25, 0.5 and 1 gave 67 %, 67 %, 63 % and 57 % top-1
+(false causes 35 %, 40 %, 50 %, 65 %). C2T uses 0.25, the largest weight that keeps C2's accuracy. Criteria addendum
+3 adds it to R1.

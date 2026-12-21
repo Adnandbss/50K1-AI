@@ -49,3 +49,48 @@ def test_gradient_boosting_learns_and_ranks() -> None:
     predicted = ["refuse" if a.status == "refuse" else a.top for a in answers]
     assert np.mean([p == y for p, y in zip(predicted, labels, strict=True)]) > 0.95
     assert all(len(a.hypotheses) <= 3 for a in answers)
+
+
+def test_naive_bayes_reads_words_and_fusion_at_weight_zero_is_c2() -> None:
+    from datetime import datetime, timedelta
+
+    from edrift.analysis.context import Document
+    from edrift.bench.candidates import text_ml
+    from edrift.bench.cases import Case, Request
+    from edrift.bench.context_gen import ContextTruth
+    from edrift.bench.faults import FaultSpec
+
+    start = datetime.fromisoformat("2019-03-04T00:00:00+00:00")
+
+    def case(case_id: str, cause: str, text: str, building: str) -> Case:
+        doc = Document(date=start - timedelta(days=1), source="work_order", text=text)
+        return Case(
+            case_id=case_id, split="train", kind="fault", building=building, meter_column="ElImp",
+            fault=FaultSpec(cause=cause, start=start), expected=cause, effect_share=0.1,  # type: ignore[arg-type]
+            request=Request(site_id="s", meter="electricity", period_start=start.date(), period_end=start.date(),
+                            freeze=start + timedelta(days=30), question="?"),
+            context=[doc], context_truth=ContextTruth(regime="explicit", relevant_index=0), seed=1,
+        )  # fmt: skip
+
+    cases = [case(f"h{k}", "heating_sensitivity", "set point raised in the north wing", f"b{k}") for k in range(10)]
+    cases += [case(f"w{k}", "weekend_operation", "plant now runs saturdays and sundays", f"b{k}") for k in range(10)]
+    nb = text_ml.NaiveBayes().fit(cases)
+    probe = case("x", "heating_sensitivity", "the set point was raised again", "new")
+    assert nb.predict(probe) == "heating_sensitivity" and nb.probabilities(probe)["heating_sensitivity"] > 0.9
+
+    def measures(c: Case) -> dict[str, object]:
+        heating = c.expected == "heating_sensitivity"
+        return {
+            "case_id": c.case_id,
+            **QUIET,
+            "gap_share": 0.1 if heating else 0.05,
+            "share_working": 0.8 if heating else 0.2,
+        }
+
+    rows = pd.DataFrame([measures(c) for c in cases])
+    plain = text_ml.train(rows, cases, weight=0.0)
+    fused = text_ml.train(rows, cases, weight=1.0)
+    a0 = text_ml.answers(plain, rows, cases)
+    c2 = ml.answers(plain.trees, rows)
+    assert [a.top for a in a0] == [a.top for a in c2]  # weight 0: the text does not count
+    assert all(len(a.hypotheses) <= 3 for a in text_ml.answers(fused, rows, cases))

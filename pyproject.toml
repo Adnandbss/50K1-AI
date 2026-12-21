@@ -1,7 +1,7 @@
 [project]
 name = "edrift"
 version = "0.1.0"
-description = "Energy drift detection on metered sites, and an agent that investigates their causes"
+description = "50K1 AI: an LLM agent that investigates energy drifts, judged on a pre-registered benchmark"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

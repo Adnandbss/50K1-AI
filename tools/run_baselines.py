@@ -1,7 +1,7 @@
-"""Run C1 (rules) and C2 (gradient boosting) on a split and print their scores.
+"""Run C1 (rules), C2 (gradient boosting) and C2T (gradient boosting with document text) on a split, and score them.
 
-C2 is trained on the train split. The default split is dev; the test split is for the final evaluation (phase 4,
-docs/criteria.md) and must be named explicitly. Answers go to runs/answers_<candidate>_<split>.jsonl.
+C2 and C2T are trained on the train split. The default split is dev; the test split is for the final evaluation
+(phase 4, docs/criteria.md) and must be named explicitly. Answers go to runs/answers_<candidate>_<split>.jsonl.
 Usage: uv run python tools/run_baselines.py [dev|test]   (needs runs/features.csv, from tools/make_features.py)
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from edrift.bench.answer import Answer
-from edrift.bench.candidates import ml, rules
+from edrift.bench.candidates import ml, rules, text_ml
 from edrift.bench.cases import Case
 from edrift.bench.features import NAMES
 from edrift.bench.score import Interval, score_all, summary
@@ -57,6 +57,8 @@ def main() -> None:
     rows = features.set_index("case_id").loc[[c.case_id for c in cases]].reset_index()
     report("c1_rules", cases, [rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in rows.iterrows()], split)
     report("c2_gbdt", cases, ml.answers(model, rows), split)
+    stacked = text_ml.train(train, load("train"))
+    report("c2t_gbdt_text", cases, text_ml.answers(stacked, rows, cases), split)
 
 
 if __name__ == "__main__":

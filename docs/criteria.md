@@ -144,3 +144,26 @@ enforces it. No candidate had run on any split.
   install. In a building-wise cross-validation on train, it scores like the alternatives tried (other gradient
   boosting settings, random forests, extra trees); it is not a weakened baseline.
 - The rules R1 to R4, the floors and the budget are unchanged.
+
+## Addendum 3 (2026-12-21): a combined baseline, and what is reported besides the rules
+
+Written after an independent review of the project, before any language model was called on any split.
+
+- **C2T joins the candidates**: a non-LLM baseline that reads the meter data *and* the documents. It multiplies C2's
+  probabilities by those of a naive Bayes on the documents' words, raised to a weight of 0.25 chosen on dev
+  (`edrift.bench.candidates.text_ml`). On dev it scores 67 % top-1, like C2: a classical text model does not carry
+  over to phrasing it has not seen (a stacked version scored 42 %, see `docs/decisions.md`).
+- **R1 now reads**: the agent is useful if C5 (Opus 5.5) beats **each of C2, C0 and C2T** by 10 points of top-1 or
+  more on the 150 test cases, with the lower bound of each paired interval above 0. The rest of R1, and R2 to R4,
+  are unchanged.
+- **Calibration**: the Brier score, the expected calibration error and a reliability diagram are reported; the
+  isotonic recalibration fitted on dev is dropped (60 cases are too few to fit it without noise).
+- **Gemini** becomes optional, run only if time allows; it never decided anything.
+- **Reported, without deciding anything**:
+  - a taxonomy of the agent's failures, drawn from its traces;
+  - the agreement between an LLM judge of explanation quality and the project owner's own scores, on 40 reports
+    (Cohen's kappa);
+  - **alert triage**: among the weather and no-fault test cases where the daily detector flags the requested period
+    (`tools/audit_bench.py`), the share the candidate correctly attributes to no fault, weather or an event;
+  - top-1, cost and latency for each model and effort setting tried.
+- The budget is unchanged (100 USD cap); its split is revised in the plan, with 3 USD for the judge.

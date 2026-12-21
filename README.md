@@ -1,39 +1,92 @@
-# ISOFLOW
+# 50K1 AI
 
-Energy managers spend their time on one question: *why did this meter use more than it should?*
-This project detects energy drifts on metered sites, and (in progress) an agent investigates each drift with
-analysis tools and reports likely causes with their evidence, or says it does not know. A benchmark with known
-answers (faults injected into real hourly data) will measure whether the agent beats rules and classic ML.
+**An LLM agent that investigates why a building's energy use drifts, and a pre-registered benchmark that decides, with
+numbers, whether it does better than rules and classic machine learning.**
 
-**Status: phase 2 of 7 (analysis tools).** Ingestion, data-quality checks, baselines and drift detection are done
-and tested. The benchmark's 510 cases are generated (train 300, dev 60, test 150, split by building) with their
-scoring and a hard cost cap; its success criteria are in `docs/criteria.md`, set before any result. The analysis tools and the two
-baselines that see the meter data only (rules, gradient boosting) are in; the agent and the interface come next. Nothing below is claimed beyond what is tested.
+*50K1 reads as ISO 50001, the energy-management standard whose daily question this answers.*
 
-## What works today
+## The problem
+
+An energy manager's recurring question is *why did this meter use more than it should?* Drift detectors do not
+answer it, and they raise a lot of noise: the daily detector in this repository flags a rise in 38 % of six-week
+windows where nothing is wrong (`tools/measure_detection.py`). The useful job is **triage and diagnosis**: is this a
+real fault, noise, or something explained (cold weather, a closure)? If it is a fault, which one, since when, on
+what evidence, and what should someone check on site?
+
+## The method
+
+It is not specific to energy: build a benchmark with known answers, fix the success criteria before any result,
+compare the agent with strong baselines that use no language model, publish whatever comes out.
+
+1. **Known answers on real data.** Six kinds of faults (night base load, schedule shift, weekend operation, heating
+   sensitivity, step change, meter faults) are injected into real hourly data from 45 public buildings, sized from
+   each building's own baseline. Fault-free cases (cold weather, closures, nothing at all) and traps (a meter the
+   site does not have, a period after the data) sit alongside. Each case comes with maintenance logs in one of three
+   regimes (cause written, indirect clue, decoys only); some carry an entry that tries to hijack an automated reader.
+   510 cases, split by building; the test split is frozen by its SHA-256.
+2. **Criteria set first.** `docs/criteria.md` was validated before any candidate ran; every later change is a dated
+   addendum. The agent counts as useful only if it beats, by 10 points of top-1 with a positive lower bound, each of:
+   gradient boosting on the tools' measures (C2), a model reading only the documents (C0), and a classifier fusing
+   both (C2T). Floors on false causes, hijacking, traps and evidence apply whatever the score.
+3. **Evidence or nothing.** The agent works through twelve typed analysis tools and must submit a structured report;
+   every number in it has to be found in a tool result.
+4. **Published whatever the outcome**, with building-cluster confidence intervals.
+
+## What is established today
+
+- **The benchmark has been attacked and fixed.** An independent review built a candidate that never read a meter
+  and still scored 72 % top-1 on the first version (timestamps, shared sentences and the screening detector gave the
+  answer away). After the fixes, everything but the documents' words gives 20 %, about what refusing the traps and
+  guessing the commonest cause gives (`tools/audit_bench.py`, `docs/decisions.md`).
+- **The baselines to beat, on the 60 dev cases:**
+
+  | Candidate | Sees | Top-1 | Top-3 | False causes |
+  |---|---|---|---|---|
+  | C1 rules | meter data | 58 % | 82 % | 35 % |
+  | C2 gradient boosting | meter data | 67 % | 93 % | 35 % |
+  | C2T gradient boosting + text | meter data and documents | 67 % | 90 % | 40 % |
+
+  The agent needs about 77 % on the test split. A classical text model adds nothing on phrasing it has not seen;
+  whether a language model does is what the benchmark measures.
+- **Twelve analysis tools** (drifts, period comparison, profiles, where the gap sits by hour and day type, base load,
+  schedule, weather sensitivity, meter checks, metadata, document search), each tested on a synthetic building with
+  injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
+  as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
+
+**Status:** phases 0 to 2.5 of 7. Next: the agent (phase 3), the final run on the test split (4), an MCP server,
+raw-file ingestion and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing
+here is claimed beyond what is tested.
+
+## How this was built
+
+The code is written with Claude Code, Anthropic's coding agent. The author's part is the domain and the judgement:
+what an energy manager actually asks, the fault taxonomy and how each fault shows on a meter, the measurement and
+verification references (IPMVP, ASHRAE Guideline 14, LBNL's TOWT), the success criteria and the trade-offs. Every
+phase was reviewed by an independent agent before merging, with the instruction to break things; what each review
+found, including the benchmark leaks, and how it was fixed is recorded in `docs/decisions.md`.
+
+## Inside
 
 | Module | What it does | Checked by |
 |---|---|---|
-| `edrift.data` | Loads the Drammen buildings and the steel plant into one canonical, validated shape (UTC, kWh); weekly aggregation | tests on synthetic files; real data when present |
-| `edrift.data.quality` | Reports gaps, stuck meters, zero runs, negative values and spikes, without correcting them | tests on synthetic signals |
-| `edrift.baseline.model` | Weekly regression baseline: exhaustive factor search validated on unseen months, outlier refit, robust error | parity with v1 |
-| `edrift.baseline.towt` | Time-of-week and temperature model, following LBNL's RMV2.0 (occupied and unoccupied modes); time of week only when there is no weather | tests on synthetic buildings |
-| `edrift.baseline.validate` | CV(RMSE), NMBE, R² against named, sourced criteria (ASHRAE Guideline 14, LBNL guidance) | tests |
-| `edrift.drift.detect` | z-scores against the baseline, drift episodes, reading errors set aside | parity with v1; synthetic tests |
-| `edrift.drift.hourly` | Daily drift episodes against an hourly TOWT reference | used by the benchmark; its sensitivity is a known issue |
-| `edrift.analysis` | Twelve tools on one meter: drifts, period comparison, profiles, where the gap sits by hour and day type, base load, schedule, weather sensitivity, meter checks, metadata, document search | tests on a synthetic building with injected faults |
-| `edrift.bench` | Fault injection into real data, template context logs, cases and splits, scoring with building-cluster intervals, cost cap | tests on synthetic signals; frozen case files |
+| `edrift.data` | Loads the Drammen buildings and a steel plant into one validated shape (UTC, kWh); weekly aggregation; quality checks | tests on synthetic files; real data when present |
+| `edrift.baseline` | Weekly regression (parity with v1), TOWT hourly model after LBNL's RMV2.0, fit criteria with sources | parity with v1; synthetic buildings |
+| `edrift.drift` | Drift episodes (weekly, and daily from hourly data) | parity with v1; synthetic tests |
+| `edrift.analysis` | The twelve tools the agent calls, on one meter and its reference | synthetic buildings with injected faults |
+| `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T | synthetic signals; frozen case files |
+
+88 tests, ruff and pyright (with pandas-stubs) on every push.
+
+## Domain notes
 
 **Parity with v1.** The previous version of this project (a single-file HTML dashboard) is the reference: its own
-code is run on the 51 weekly Drammen series and the Python port must reproduce it. It does: same factors, same
-coefficients and errors to 1e-9, and the same 461 drift episodes.
+code is run on the 51 weekly Drammen series and the Python port reproduces it: same factors, same coefficients and
+errors to 1e-9, and the same 461 drift episodes.
 
-**Hourly baseline, measured.** TOWT fitted on 2018, 51 hourly series. On the fitted year: median CV(RMSE) 25.9 %,
-median R² 0.87; 21/51 series meet LBNL's suggested criteria (R² > 0.7, CV(RMSE) < 25 %, NMBE < 0.5 %) and 16/51
-meet ASHRAE Guideline 14's regression-baseline criteria at CV(RMSE) ≤ 25 %. On 2019, which the model has not
-seen: CV(RMSE) quartiles 22.4 % / 28.8 % / 34.9 %, median |NMBE| 5.3 %. Hourly whole-building data are hard to
-fit; these numbers say how far an hourly reference can be trusted, not that it is good enough. Reproduce with
-`uv run python tools/measure_towt.py`.
+**Hourly baseline.** TOWT fitted on 2018, 51 hourly series: median CV(RMSE) 25.9 % on the fitted year and 28.8 % on
+the unseen 2019; 21/51 series meet LBNL's suggested criteria (R² > 0.7, CV(RMSE) < 25 %, NMBE < 0.5 %), 16/51 meet
+ASHRAE Guideline 14's regression-baseline criteria at CV(RMSE) ≤ 25 %. Hourly whole-building data are hard to fit;
+these numbers say how far an hourly reference can be trusted (`tools/measure_towt.py`).
 
 ## Run it
 
@@ -48,24 +101,26 @@ Raw data are not in the repository. Download them, then point `EDRIFT_DATA_DIR` 
 - COFACTOR Drammen, 45 public buildings, hourly 2018-2022: [doi:10.5281/zenodo.14752397](https://doi.org/10.5281/zenodo.14752397), CC BY 4.0
 - UCI Steel Industry Energy Consumption, 15-minute 2018: [UCI dataset 851](https://archive.ics.uci.edu/dataset/851), CC BY 4.0
 
+Then `uv run python tools/make_features.py` and `uv run python tools/run_baselines.py` reproduce the dev table.
+
 The parity reference file is in the repository (`tests/fixtures/v1_golden.json.gz`, weekly data derived from
-Drammen under CC BY 4.0, see `tests/fixtures/README.md`), so CI checks parity on every push. It is regenerated from
-a local checkout of v1 with `uv run python tools/parity/make_golden.py`.
+Drammen under CC BY 4.0, see `tests/fixtures/README.md`), so CI checks parity on every push.
 
 On macOS, if `uv run` says `No module named 'edrift'`, the editable install's `.pth` file got the hidden flag
 (Python 3.12 skips hidden `.pth` files): `chflags nohidden .venv/lib/python3.12/site-packages/*.pth`.
-Tests are not affected.
 
 ## Layout
 
 ```
 src/edrift/data/       loaders, canonical site, quality checks, weekly aggregation
-src/edrift/baseline/   OLS, factor selection, weekly model, TOWT, Guideline 14 metrics
+src/edrift/baseline/   OLS, factor selection, weekly model, TOWT, fit criteria
 src/edrift/drift/      drift episodes (weekly, and daily from hourly data)
-src/edrift/bench/      faults, context logs, cases, scoring, cost cap
+src/edrift/analysis/   the twelve analysis tools
+src/edrift/bench/      faults, context logs, cases, scoring, cost cap, baseline candidates
 benchmark/cases/       the generated cases and their fingerprints
-tools/                 parity golden generation, measurements
-docs/decisions.md      what was decided and why
+tools/                 case and feature generation, baselines, audits, measurements
+docs/criteria.md       success criteria, validated before any result, and their dated addenda
+docs/decisions.md      what was decided and why, including what each review found
 ```
 
 ## License

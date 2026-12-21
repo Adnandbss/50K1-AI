@@ -7,6 +7,8 @@ measures are handled natively. Small trees and a fixed seed: 300 training cases 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
@@ -26,9 +28,13 @@ def train(features: pd.DataFrame, labels: pd.Series) -> HistGradientBoostingClas
 
 def answers(model: HistGradientBoostingClassifier, features: pd.DataFrame) -> list[Answer]:
     proba = np.asarray(model.predict_proba(features[list(NAMES)]))
-    classes = [str(c) for c in np.asarray(model.classes_)]
+    return ranked_answers(features["case_id"], proba, [str(c) for c in np.asarray(model.classes_)])
+
+
+def ranked_answers(case_ids: Iterable[str], proba: np.ndarray, classes: list[str]) -> list[Answer]:
+    """Refuse when that is the most likely class, otherwise the three most likely causes with their probability."""
     out = []
-    for case_id, p in zip(features["case_id"], proba, strict=True):
+    for case_id, p in zip(case_ids, proba, strict=True):
         order = np.argsort(-p)
         if classes[order[0]] == "refuse":
             out.append(Answer(case_id=case_id, status="refuse"))
