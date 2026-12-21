@@ -43,7 +43,10 @@ def main() -> None:
     right = np.array([found[i] == expected[i] for i in features["case_id"]])
     groups = [right[(features["building"] == b).to_numpy()] for b in buildings]
     rng = np.random.default_rng(1)
-    draws = [np.concatenate([groups[k] for k in rng.integers(len(groups), size=len(groups))]).mean() for _ in range(BOOTSTRAP)]  # fmt: skip
+    draws = []
+    for _ in range(BOOTSTRAP):  # resample buildings, not cases
+        picked = rng.integers(len(groups), size=len(groups))
+        draws.append(np.concatenate([groups[k] for k in picked]).mean())
     low, high = np.quantile(draws, [0.025, 0.975])
     each = [g.mean() for g in groups]
     print(f"C2 on {len(right)} train cases, by building left out: top-1 {right.mean():.0%} [{low:.0%}, {high:.0%}]; "
