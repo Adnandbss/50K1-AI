@@ -322,10 +322,14 @@ review, and before any further run. Nothing has been run on the test split.
   included (C5), on Opus 5.5 at medium effort. They are picked by rule, in file order: the first 8 schedule shifts and
   the first 8 other consumption faults under 5 % of energy, and the first 8 weather and 8 no-fault cases. (Small
   faults are mostly schedule shifts: 33 of the 42 in train.) It passes if the right cause is ranked **first** for at
-  least 8 of the 16 small faults, and a fault is ranked first for at most 2 of the 16 others. On dev, Opus had 3 of 12
-  and 1 of 20 (closures included).
+  least 8 of the 16 small faults, and a fault is ranked first for at most 2 of the 16 others. On the dev cases
+  that fit the same rule, Opus had 2 of 9 and 0 of 15, so the second mark allows some loss of caution, within R2's
+  floor.
+- **What counts.** A fault is one of the six of the taxonomy, meter fault included; a closure is not one. An abstention or a
+  refusal is a miss on a small fault, and is reported apart on a quiet case. A case that fails for a technical reason
+  is run again; an answered one never is. Each check is run once, and after a pass the prompt does not change.
 - **If it fails**, one revision of the prompt is allowed, tried once on 32 other train cases (list "second") with the same
   pass mark (its small faults are 15 schedule shifts and 1 weekend operation, as train has few others left). If that
-  fails too, the prompt goes back to the one the two dev runs used.
+  fails too, the prompt goes back to the one the two dev runs used, and is frozen there.
 - **Then one last full dev run** with Opus 5.5, unless the prompt went back. After it, the prompt, the tools, the measures and
   the settings are frozen, whatever it gives, and the test split is run once.

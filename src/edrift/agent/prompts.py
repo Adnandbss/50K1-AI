@@ -22,9 +22,9 @@ extension, a changed use).
 - non_routine_event: a real, temporary change in use, such as a closure; not a fault.
 - weather: use rose against the weeks before because it got colder: the expected load rose by about as much as the \
 actual load, so the reference model with the actual weather explains the rise, and what is left of the gap has no \
-shape of its own; not a fault.
-- no_fault: nothing beyond the building's normal variation: no rise that needs explaining, and a gap without a \
-shape of its own."""
+pattern that one of the other causes would leave; not a fault.
+- no_fault: nothing beyond the building's normal variation: no rise that needs explaining, and no gap with the \
+pattern that one of the other causes would leave."""
 
 REPORTING = """\
 Deliver your findings by calling submit_report, alone, once you are done; it ends the investigation.
