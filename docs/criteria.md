@@ -280,11 +280,30 @@ dev `1bc469b23904…`, test `e57d7551abdf…`.
 - *The leak audit still holds* (`tools/audit_bench.py`, on test): 20 % top-1 from the form of a case without the
   meter data (was 20 %), 44 % from the documents' words (was 47 %), 51 % from both (was 50 %); 66 % on the 82 cases
   whose documents explain the cause, 18 % on the others.
-- *The season is a weak cue*, which rule 5 limits but cannot remove, since buildings heat more in autumn than the
-  weeks before: on test, 73 % of weather cases start in autumn against 33 % of no-fault ones (train: 73 and 17 %).
-  The form baseline above has the month and stays at 20 %.
-- *The detector is right more often*: it flags 43 % of the no-fault test cases (was 71 %) and 40 % of the weather
-  ones (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on fewer flagged cases.
+- *The calendar is now a strong cue between weather and no fault*, which rule 5 cannot prevent: load rises as autumn
+  sets in and falls as spring comes, and rule 4 separates the two causes by that rise. On train and dev, no no-fault
+  case starts in September or October and no weather case in February or March; guessing from the start month alone
+  gets 80 of these 87 cases right (60 of 87 before). It does not tell either from a fault, so the form baseline
+  above, which has the month, stays at 20 %, and adding the date to C2 leaves it at 77 % on dev. The agent sees the
+  dates: its results on these two causes are to be read with that in mind.
+- *Two things now hold by construction.* No weather or no-fault case has a gap above 5 %, while most faults and
+  closures do (192 of 259 on train and dev), so a candidate that names a fault only above 5 % meets R2's floors on
+  false causes and on no-fault cases, and the triage metric, without understanding anything. And the expected load's
+  change against the days before separates weather from no fault in all 87 cases. Neither gives C2 anything (77 % on
+  dev with these rules added), and neither names the right fault, which is what top-1 asks. **No prompt may state the
+  thresholds of this addendum, nor a month.**
+- *A fault can be cancelled in total.* Rule 3 compares the fault's share of energy since it began with the building's
+  own gap over the requested period, so the two are not on the same base: on a common one, 8 of the 316 consumption
+  faults and closures inject slightly less than the building's own gap. Where the two have opposite signs, the net gap
+  can vanish: it is under 1 % in 22 cases. Such a fault shows only by its shape (hours, days, cold), which is a fair
+  question but a hard one.
+- *The detector is right more often*: it flags 43 % of the no-fault test cases (was 71 %) and 40 % of the weather ones
+  (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on 15 flagged cases (was 24), too
+  few for a narrow interval.
 - *The baselines rise*, on the 60 dev cases: C1 67 % top-1 (was 58), C2 77 % (was 67), C2T train-only 65 % (was 57).
   R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev. The test
-  cases use 21 of the split's 22 buildings, one of them never being quiet enough.
+  cases use 21 of the split's 22 buildings, one of them never being quiet enough, and are less evenly spread (one
+  building hosts 17 cases, was 11 at most), so intervals widen.
+- *Superseded above*: in the known limits, that weaker real drifts stay in, and the count of strong anomalies, now 1
+  of the 36 weather and no-fault test cases and 40 of the 108 faults and closures. The chance rates quoted in
+  addendum 4 move by a point at most; the walkthrough has the current table.

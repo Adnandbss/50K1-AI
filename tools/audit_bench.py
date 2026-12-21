@@ -12,8 +12,8 @@ Prints, for the test split:
    are meant to be read, and the documents-only candidate C0 measures that.
    Both refuse the traps by rule (unknown meter, period after the data). Each case is scored on its own;
 5. how often the screen's own rules (a day at |z| >= 4, or an episode of 7 days or more reaching |z| >= 3) fire on
-   the materialized test data, by cause: the screen removed such anomalies from the host windows, so any found is
-   injected.
+   the materialized test data, by cause: the screen removed such anomalies from the host windows, so nearly any
+   found is injected (the screen starts 14 days before the fault, this check 14 days before the requested period).
 Usage: uv run python tools/audit_bench.py   (needs the raw data, see EDRIFT_DATA_DIR)
 """
 

@@ -376,11 +376,12 @@ belongs to the benchmark, not the prompt; the next section settles it.
 **Why now.** The review of the first tuning round named two label problems. The owner chose to fix them rather than
 list them as limits: R1 would otherwise rest on labels known to be partly wrong. It could still be done honestly, as
 nothing had been run on the test split. The rules were written into the criteria and committed before any case was
-regenerated, from measurements on train and dev only.
+generated under them. The thresholds were picked from how many train and dev windows would survive (5 % leaves 14
+train and 8 dev buildings), not from any candidate's score.
 
 **Measured first, and worse than the review's sample.** On the unmodified data, the building's own gap to expectation
 passed 5 % in 37 % of the windows, and it was larger than the injected fault in 51 of 194 fault cases. One train
-building sits 21 % under its reference on its own. Of 51 no-fault cases, 23 rose by 10 % or more; 6 of 36 weather
+building sits 21 % under its reference on its own (median over its 19 cases). Of 51 no-fault cases, 23 rose by 10 % or more; 6 of 36 weather
 cases rose by less than that over the period a candidate sees.
 
 **The old choice was deliberate, and wrong.** Phase 1 loosened the screen on purpose: a first version used the same
@@ -398,3 +399,9 @@ dev scores no longer compare with anything and have to be measured again.
 
 **Speed.** Each candidate window now needs a reference model. Cases are built in parallel, each from its own seed, and
 the model is fitted once per building and start date: 56 seconds, with the same files as the slower version.
+
+**What the review corrected.** A Fable 5.2 review rechecked every rule on the raw data for the 490 cases with readings,
+regenerated the files byte for byte, and found no blocking point. It did find the first text too kind: the season was
+called a weak cue, when the start month alone separates weather from no fault in 80 of 87 train and dev cases; and a
+gap above 5 % now means a fault by construction. Both are stated in the addendum, with a ban on putting those
+thresholds or a month in a prompt.

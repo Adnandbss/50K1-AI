@@ -1,5 +1,6 @@
 import hashlib
 import json
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -124,19 +125,30 @@ def test_the_plan_is_deterministic_and_complete() -> None:
     assert all(sorted(p.buildings) == buildings for p in plan)
 
 
+def broken_label_rules(cases: list[Case]) -> list[str]:
+    """The cases of one building that do not meet addendum 6 on the unmodified data."""
+    h, broken = host(cases[0].building), []
+    for c in cases:
+        b = background(h, c.request.period_start, c.request.period_end)
+        ok = b is not None and b.quiet and c.background_share is not None and abs(c.background_share - b.gap) < 1e-4
+        if b is not None and c.expected == "weather":
+            ok &= min(b.actual_change, b.expected_change) >= 0.10
+        elif b is not None and c.expected == "no_fault":
+            ok &= max(b.actual_change, b.expected_change) < 0.10
+        elif b is not None and c.expected != "meter_fault":
+            ok &= abs(c.effect_share) >= max(0.01, abs(b.gap)) - 1e-4
+        if not ok:
+            broken.append(c.case_id)
+    return broken
+
+
 @pytest.mark.skipif(not (data_dir() / "drammen").is_dir(), reason="raw datasets not available")
-def test_dev_cases_meet_the_label_rules_on_the_raw_data() -> None:
-    hosts = {}
-    for c in load("dev"):
+def test_every_case_meets_the_label_rules_on_the_raw_data() -> None:
+    by_building: dict[str, list[Case]] = {}
+    for c in load("train") + load("dev") + load("test"):
         if c.kind == "trap":
             assert c.background_share is None
-            continue
-        h = hosts.setdefault(c.building, host(c.building))
-        b = background(h, c.request.period_start, c.request.period_end)
-        assert b is not None and b.quiet and c.background_share == pytest.approx(b.gap, abs=1e-4)
-        if c.expected == "weather":
-            assert min(b.actual_change, b.expected_change) >= 0.10
-        elif c.expected == "no_fault":
-            assert max(b.actual_change, b.expected_change) < 0.10
-        elif c.expected != "meter_fault":
-            assert abs(c.effect_share) >= max(0.01, abs(b.gap)) - 1e-4
+        else:
+            by_building.setdefault(c.building, []).append(c)
+    with ProcessPoolExecutor(4) as pool:
+        assert [x for broken in pool.map(broken_label_rules, by_building.values()) for x in broken] == []

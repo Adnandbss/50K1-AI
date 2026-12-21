@@ -5,14 +5,15 @@ Design rules, each one against a known way to fool oneself:
 - Splits are by building. A building in the test split never appears in train or dev, so a candidate cannot learn
   a building's quirks on one split and be scored on them in another.
 - The baseline is 2018; faults start in 2019. Nothing is injected into the baseline.
-- Host windows are screened for strong real anomalies only: no day at |z| >= 4 and no episode of 7 days or more
+- Host windows are screened for strong real anomalies: no day at |z| >= 4 and no episode of 7 days or more
   reaching |z| >= 3, in the unmodified data, from two weeks before the fault to the data freeze. Real data have
   their own unlabelled drifts, and a big one would make the ground truth wrong. The screen is deliberately much
   stricter than the detector a candidate can run (3 days at |z| >= 1): a first version used that same detector,
   so its silence meant "nothing injected" and gave the answer away.
 - Every cause shares one calendar: starts fall in the two heating seasons of 2019 (14 January to 31 March, 16
   September to 20 November), and the data freeze comes 21 to 56 days later. The month and the length of the
-  period therefore say nothing about the cause (a first version let weather cases stand out by both).
+  period therefore say little about the cause (a first version let weather cases stand out by both). One exception:
+  weather and no-fault cases are told apart by a rise, which follows the calendar (criteria, addendum 6).
 - The request is the same neutral question for every case. It gives a period an energy manager would give: the
   start is noisy (from 10 days early to 3 days late; never late for a short-lived event, which is what prompts the
   question) and the end is the data freeze, after which nothing is visible.
