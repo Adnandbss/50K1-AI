@@ -87,8 +87,8 @@ drawn at random. Audit after the fixes (`tools/audit_bench.py`, test split): the
 period on 71 % of no-fault and 60 % of weather cases (like real noise), against 67 % to 100 % of faults; 2.1 % of
 relevant entries and 2.0 % of the others fall on the hour; 0 of 82 relevant test sentences appear in train or dev;
 the same no-meter lookup scores 19 %, about what refusing the traps and guessing the commonest cause gives. A
-stronger no-meter baseline, a naive Bayes on the documents' words and the case's form, reaches 52 %; split up, the
-form alone gives 19 % and the words 47 % (70 % on the 82 cases whose documents explain the cause, 19 % on the rest).
+stronger no-meter baseline, a naive Bayes on the documents' words and the case's form, reaches 50 %; split up, the
+form alone gives 20 % and the words 47 % (70 % on the 82 cases whose documents explain the cause, 19 % on the rest).
 The words are content, meant to be read: the documents-only candidate C0 was added to measure exactly that, and the
 agent must beat it (criteria R1). Closure entries now come from several sources (they were all calendar entries,
 which alone picked out 8 of 12 closures in the review's audit). A residual cue stays: no weather case starts in February or March, where no cold spell met the rules in 2019 (4 °C
@@ -119,3 +119,36 @@ may have seen these answers; results on models released after this commit should
 
 **C1 (rules) and C2 (LightGBM) move to phase 2.** Both work on the measures the analysis tools compute; writing
 the tools first avoids building those measures twice.
+
+## Phase 2: the analysis tools (2026-12-21)
+
+**Short-lived events must lie inside the requested period.** The tools found that some meter faults and closures
+ended before the requested period began (the start was drawn up to 3 days late). Fixed in the case generator, with
+a test; the test split changed before any run, by addendum 1 to `docs/criteria.md`.
+
+**Twelve tools, pure functions with typed results.** A `Workspace` holds one meter up to the data freeze and its
+reference: the 12 months ending a week before the investigated period, with a TOWT fitted on them, so every tool can
+compare actual load with what the reference expects under the actual weather. Tools: `list_drifts`,
+`compare_period`, `load_profile`, `gap_by_hour`, `weekday_weekend`, `night_baseload`, `schedule_onset`,
+`weather_sensitivity`, `meter_checks`, `read_metadata`, and `read_context` / `search_context` (BM25 over the site's
+documents, which are returned as data). A request the data cannot answer (a meter the site does not have, a period
+after the data, too little history) raises a `ToolError` that says what is available. Each tool is tested on a
+synthetic building with the benchmark's own fault injector: the tool meant to see a fault must see it, by about the
+injected amount.
+
+**Two measures were wrong on real data and were replaced.** The base load "change against the reference period"
+moves with the season (+54 % median on no-fault cases in winter against a year-round reference), so the tool also
+gives the unoccupied-hour load against what the reference expects. Telling a raised set point from a step change by
+the slope of the relative gap failed on cold-only periods (too little temperature range); the tool now compares the
+share of the heating slope the gap adds with the share of energy it adds, with the uncertainty of the first. Meter
+checks add readings over 10 times the expected value: two spikes on night hours stayed under the "5 times the 99th
+percentile" rule.
+
+**C2 uses scikit-learn's histogram gradient boosting, not LightGBM.** LightGBM's macOS wheel needs a system OpenMP
+library (`libomp`, via Homebrew) that this project does not install on the machine. scikit-learn's
+`HistGradientBoostingClassifier` is the same algorithm family and ships its own runtime.
+
+**C1 and C2 on dev (60 cases), meter data only** (`tools/run_baselines.py`): rules 62 % top-1 [47, 75], top-3 85 %,
+false causes 35 %; gradient boosting (trained on train) 65 % top-1 [60, 70], top-3 83 %, false causes 40 %. Neither
+meets the false-cause floor of 20 %. To pass R1 the agent must beat C2 by 10 points, so about 75 % top-1. The rules
+were not tuned further on dev: a baseline fitted to 60 cases would flatter the comparison. Test runs wait for phase 4.

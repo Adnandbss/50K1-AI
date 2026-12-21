@@ -14,7 +14,8 @@ Design rules, each one against a known way to fool oneself:
   September to 20 November), and the data freeze comes 21 to 56 days later. The month and the length of the
   period therefore say nothing about the cause (a first version let weather cases stand out by both).
 - The request is the same neutral question for every case. It gives a period an energy manager would give: the
-  start is noisy (from 10 days early to 3 days late) and the end is the data freeze, after which nothing is visible.
+  start is noisy (from 10 days early to 3 days late; never late for a short-lived event, which is what prompts the
+  question) and the end is the data freeze, after which nothing is visible.
 - Every injected consumption change must add (or, for a closure, remove) at least 1 % of the window's energy, so
   that a case is not a fault in name only. Its size is recorded so results can be read by difficulty.
 - A weather case needs a real rise (at least 10 % over the 28 days before), since that is what prompts the question.
@@ -273,7 +274,9 @@ def build_case(
             continue
         if cause == "weather" and _rise(h, start, freeze) < WEATHER_RISE:
             continue
-        period_start = (_local_day(start, tz) + timedelta(days=int(rng.integers(-10, 4)))).date()
+        # a short-lived event (meter fault, closure) is what prompts the question: the period never starts after it
+        late = 0 if spec.end is not None else 3
+        period_start = (_local_day(start, tz) + timedelta(days=int(rng.integers(-10, late + 1)))).date()
         period_end = (_local_day(freeze, tz) - timedelta(days=1)).date()
         meter, expected = "electricity", spec.cause
         kind: Kind = "fault" if spec.cause in FAULTS else "explained"

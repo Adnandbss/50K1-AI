@@ -54,14 +54,14 @@
   },
   "train": {
     "cases": 300,
-    "sha256": "d1822fe6d83199efe661e47b61c82f184118f274a634b3f3197276d99135ef64"
+    "sha256": "6ea698303a4cbcb1df6dbf401cd7d94c38089ca193e2695420b2acb7f7948d2e"
   },
   "dev": {
     "cases": 60,
-    "sha256": "9ed270230b249a0c04d39bc5e522de1599611104135aa11f4050da97712ceefe"
+    "sha256": "6afee5d85ea7c7d74d3d98b0ead9a8bdd196d7b61ab35eeeda86d8aaa5659b7f"
   },
   "test": {
     "cases": 150,
-    "sha256": "3f8ae5f42a87530107c45f00572a08821c835c7593123de61fdbb849c528dcb4"
+    "sha256": "7e58e7263d3920b607111c832080ee16b3ece778459f861a7f2979cae7d2c282"
   }
 }

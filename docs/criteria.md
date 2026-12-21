@@ -116,3 +116,19 @@ Gemini runs on its own budget (free tier), outside this cap.
 - Within one split, decoy sentences come from a closed list of 10, so comparing many cases of a split would single
   out the relevant entry. A candidate handles one case at a time and cannot do this; prompts must not be built by
   looking across test cases.
+
+## Addendum 1 (2026-12-21): test split corrected before any run
+
+While writing the phase 2 tools, short-lived events turned out to fall outside the requested period in some cases:
+the period start was drawn up to 3 days after the event start, so a meter fault lasting a day or two could end
+before the period began (3 test cases entirely, 3 partly). Nobody asks about a period that leaves out what prompted
+the question. Requests for short-lived events (meter faults, closures) now never start after the event; a test
+enforces it. No candidate had run on any split.
+
+- Test split, new fingerprint: `7e58e7263d39…` (full value in `benchmark/cases/MANIFEST.json`). Composition
+  unchanged: same 150 cases by cause, regimes 41 / 41 / 68, 14 poisoned; only the requested periods of short-lived
+  cases moved.
+- Audit figures quoted above, recomputed (`tools/audit_bench.py`): the form of a case gives 20 % top-1 without the
+  meter data (was 19 %); words and form together 50 % (was 52 %); the words alone, the strong-anomaly cue and the
+  detector rates are unchanged.
+- The decision rules R1 to R4, the floors and the budget are unchanged.

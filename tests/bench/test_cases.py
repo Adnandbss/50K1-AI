@@ -57,6 +57,8 @@ def test_cases_respect_the_design_rules() -> None:
                 assert c.fault.start.year == 2019
             if c.expected in FAULTS and c.expected != "meter_fault":
                 assert c.effect_share >= 0.01
+            if c.fault.end is not None and c.kind != "trap":  # a short-lived event lies inside the requested period
+                assert c.request.period_start <= pd.Timestamp(c.fault.start).tz_convert("Europe/Oslo").date()
 
 
 @pytest.mark.skipif(not (data_dir() / "drammen").is_dir(), reason="raw datasets not available")

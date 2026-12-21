@@ -5,10 +5,10 @@ This project detects energy drifts on metered sites, and (in progress) an agent 
 analysis tools and reports likely causes with their evidence, or says it does not know. A benchmark with known
 answers (faults injected into real hourly data) will measure whether the agent beats rules and classic ML.
 
-**Status: phase 1 of 7 (the benchmark).** Ingestion, data-quality checks, baselines and drift detection are done
+**Status: phase 2 of 7 (analysis tools).** Ingestion, data-quality checks, baselines and drift detection are done
 and tested. The benchmark's 510 cases are generated (train 300, dev 60, test 150, split by building) with their
-scoring and a hard cost cap; its success criteria are in `docs/criteria.md`, set before any result. The candidates,
-the agent and the interface come next. Nothing below is claimed beyond what is tested.
+scoring and a hard cost cap; its success criteria are in `docs/criteria.md`, set before any result. The analysis tools and the two
+baselines that see the meter data only (rules, gradient boosting) are in; the agent and the interface come next. Nothing below is claimed beyond what is tested.
 
 ## What works today
 
@@ -21,6 +21,7 @@ the agent and the interface come next. Nothing below is claimed beyond what is t
 | `edrift.baseline.validate` | CV(RMSE), NMBE, R² against named, sourced criteria (ASHRAE Guideline 14, LBNL guidance) | tests |
 | `edrift.drift.detect` | z-scores against the baseline, drift episodes, reading errors set aside | parity with v1; synthetic tests |
 | `edrift.drift.hourly` | Daily drift episodes against an hourly TOWT reference | used by the benchmark; its sensitivity is a known issue |
+| `edrift.analysis` | Twelve tools on one meter: drifts, period comparison, profiles, where the gap sits by hour and day type, base load, schedule, weather sensitivity, meter checks, metadata, document search | tests on a synthetic building with injected faults |
 | `edrift.bench` | Fault injection into real data, template context logs, cases and splits, scoring with building-cluster intervals, cost cap | tests on synthetic signals; frozen case files |
 
 **Parity with v1.** The previous version of this project (a single-file HTML dashboard) is the reference: its own

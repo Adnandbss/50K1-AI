@@ -26,18 +26,13 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel
 
+from edrift.analysis.context import Document as ContextEntry
 from edrift.bench.faults import Cause
 
 Regime = Literal["explicit", "indirect", "decoys"]
 Source = Literal["work_order", "calendar", "operator_note"]
 SplitName = Literal["train", "dev", "test"]
 Frame = tuple[Source, str]
-
-
-class ContextEntry(BaseModel):
-    date: datetime
-    source: Source
-    text: str
 
 
 class ContextTruth(BaseModel):
