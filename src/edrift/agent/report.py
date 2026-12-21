@@ -244,9 +244,7 @@ def numbers_in(text: str, refs: Collection[str] = ()) -> list[Cited]:
     """The figures in a text. Left out: full ISO dates (a time after one is read), refs of results that exist, and
     a few constants (units, ISO 50001, round-the-clock, the 15 °C degree-day base, quarters). Times count as hours
     (07:30 as 7.5, 5:15 pm as 17.25). Every other run of digits counts, glued to letters or not, a date in words
-    included."""The figures in a text. Left out: full ISO dates (a time after one is read), refs of results that exist, and a few constants (units, ISO
-    50001, round-the-clock, the 15 °C degree-day base, quarters). Times count as hours (07:30 as 7.5, 5:15 pm as
-    17.25). Every other run of digits counts, glued to letters or not, a date in words included."""
+    included."""
     out: list[Cited] = []
     text = ISO_DATE.sub(" ", text)
     text = CONSTANTS.sub(" ", text)
