@@ -482,3 +482,15 @@ two go together and a reader should know it. Telling heating from a step change 
 **A wrong example in the prompt.** It gave a raised set point as a cause of a load that grows faster with cold. A higher set
 point mostly shifts the load up by a constant amount; a steeper heating curve or more heat lost makes it grow
 faster. Corrected in the prompt.
+
+**The first check failed on false alarms.** Opus 5.5 on the 32 train cases: 9 small faults of the 14 answered were named
+first (2 of 9 on the dev cases of the same kind, before the change), so the agent no longer stops at a small total.
+But it blamed a fault on 3 quiet cases of 16, one more than allowed. Two are the same mistake: during a cold spell the
+load rose an hour earlier in the morning, and the agent called it a changed schedule. The third is a no-fault case
+where the building really does sit about 20 % above expectation in working hours for its last weeks; the label rules let
+it through because the total stays within 5 %. That is a limit of the labels, but the rule was written before the
+run and the case counts.
+
+2.76 USD for the 30 answered cases (0.092 each: the agent now looks further, with 11 tool calls against 8). The account's
+credit ran out during the run. The call it cut was booked at its worst case, 2.69 USD, as the meter does when it cannot
+know: the ledger stands at 13.19 USD, of which 10.50 is measured use.

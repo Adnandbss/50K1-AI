@@ -333,3 +333,7 @@ review, and before any further run. Nothing has been run on the test split.
   fails too, the prompt goes back to the one the two dev runs used, and is frozen there.
 - **Then one last full dev run** with Opus 5.5, unless the prompt went back. After it, the prompt, the tools, the measures and
   the settings are frozen, whatever it gives, and the test split is run once.
+- **Result of the first check: failed**, by one case. A fault was ranked first on 3 of the 16 quiet cases (2 allowed). The
+  right cause was first on 9 of the 14 small faults answered. Two small faults (train-086, train-150) have no answer,
+  the account having run out of credit; they are not run again, since they cannot change the outcome. The one
+  revision is used.
