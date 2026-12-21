@@ -291,3 +291,23 @@ the reservation; any other failure counts it as spent, so the meter can overstat
 
 **Left out, on purpose.** Eager input streaming (it turns off the server's validation of tool inputs, which are a
 few dates here); message threads (short, cached conversations gain little).
+
+## Phase 3, first paid run: a probe on dev, and what it changed
+
+**The probe.** Five dev cases, the full agent (C5) on Claude Haiku 5.5 at medium effort, 0.165 USD in all (0.033 per
+case, priced at Haiku's higher tier, so the bill is lower), a median of 23 seconds and 9 to 14 tool calls per case.
+The prompt cache worked as designed: the shared prefix (system prompt and tools, about 5,200 tokens) was written in
+the first case and read in every later one, and each turn read the whole history before it. Three cases out of five
+were right (weekend operation, night base load, meter fault); a schedule shift was called normal variation (ranked
+second), and a heating-sensitivity case ended as an abstention (its report named night base load first, after
+discounting an operator note about the heating curve because the gap did not grow with cold). Five cases decide
+nothing; they show the loop, the meter and the cache work.
+
+**The guardrail was the main friction, not invented numbers.** It rejected four first reports out of five: mostly
+true figures quoted in the reasons for ruling a cause out, from results the report did not cite (only the
+hypotheses could cite); twice a whole list cited as one value (`episodes`); once times of day no result gives; once
+a document quoted from the right result but the wrong entry. Each rejection costs a repair turn, and one case lost
+its answer to a second rejection. Changes (criteria addendum 5): ruled-out causes carry their own evidence; the
+repair message says in which part of the report each untraced number sits, lists the single values inside a list
+cited whole, and points to where a quoted text actually is; the prompt says that every number, in every part of the
+report, must come from a cited result.

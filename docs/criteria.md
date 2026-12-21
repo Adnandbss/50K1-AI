@@ -214,3 +214,12 @@ the candidates of the table and the evidence floor of R2 are implemented, where 
   hours (the hours gap_by_hour names), 57 % of small integers from 1 to 31 (66 % with the documents cited too).
 - This addendum was revised before the branch was merged, after the second to fifth reviews of the
   guardrail; no model had been called.
+
+## Addendum 5 (2026-12-21): evidence for ruled-out causes
+
+Written after a probe of five dev cases with Claude Haiku 5.5 (the first model calls; no test case was run), as dev
+tuning. The report's ruled-out causes now carry their own evidence, in the same form as the hypotheses', and the
+results they cite count as cited: a number in a ruled-out reason passes when it is in one of them. In the probe,
+four first reports out of five were rejected, mostly for true figures quoted in ruled-out reasons from results the
+report had not cited. The rule of R2 is unchanged: every number in a delivered answer is traced to a cited result.
+

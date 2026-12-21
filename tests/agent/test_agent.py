@@ -578,3 +578,30 @@ def test_a_stream_that_ends_early_counts_its_worst_case(meter: CostMeter) -> Non
 def test_no_schema_uses_a_union_type() -> None:
     text = json.dumps([s.input_schema for s in SPECS] + [REPORT_SCHEMA])
     assert "anyOf" not in text and '"null"' not in text
+
+
+# --- what the first paid probe showed (dev tuning) -----------------------------------------------------------------
+def test_a_ruled_out_cause_carries_its_own_evidence() -> None:
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = CITE_R1
+    reason = "Base load is 90.3 kWh per hour, as expected."
+    body["rejected"] = [{"cause": "night_baseload", "reason": reason, "evidence": []}]
+    problems = check(body, REAL, TZ).problems
+    assert any("ruled out night_baseload: 90.3" in p for p in problems)  # the repair message says where
+    body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90.3"}]
+    assert check(body, REAL, TZ).problems == []  # cited by the ruled-out cause: traced
+    body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90"}]
+    assert any(
+        p.startswith("ruled out night_baseload: r2.base_kwh_per_hour is 90.3") for p in check(body, REAL, TZ).problems
+    )
+
+
+def test_evidence_problems_say_how_to_fix_them() -> None:
+    results = {**REAL, "r4": {"entries": [{"text": "Gutter bracket fixed above the entrance."},
+                                          {"text": "Heating curve moved up one step on all circuits."}]}}  # fmt: skip
+    body = report(summary="The gap was 4 %.")
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r4", "field": "entries", "value": "x"}]
+    assert any("cite one value inside it, such as entries[0].text" in p for p in check(body, results, TZ).problems)
+    quote = "Heating curve moved up one step"
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r4", "field": "entries[0].text", "value": quote}]
+    assert any("(that text is at r4.entries[1].text)" in p for p in check(body, results, TZ).problems)

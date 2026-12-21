@@ -94,14 +94,17 @@ its own, and that does not use up its repair turn.
 
 The model delivers its answer by calling `submit_report`: a status (diagnosis, abstain or refuse), a summary, one to
 five ranked causes with a confidence, a start and an end, a short reasoning and the evidence, the causes it ruled out
-and why, and what to check on site.
+with the reason and the evidence for each, and what to check on site.
 
 Before the report is accepted, `report.check` verifies, in code:
 
-- **Evidence.** Each item names a ref that exists, a field of that result (`gap_share`, `largest[0].hour`), and the
-  value found there, copied exactly (a number to float precision; for a text, an excerpt of 20 characters or more
-  counts). An error message is not evidence for a cause.
-- **Numbers.** Every number in the report's text is found in the results the report cites as evidence, or in the
+- **Evidence.** Each item, for a cause kept or ruled out, names a ref that exists, a field of that result
+  (`gap_share`, `largest[0].hour`), and the value found there, copied exactly (a number to float precision; for a
+  text, an excerpt of 20 characters or more counts). An error message is not evidence for a cause. When an item
+  fails, the repair message says how to fix it: which single values sit inside a list it named, or where in the
+  result the quoted text actually is.
+- **Numbers.** Every number in the report's text is found in the results the report cites as evidence (for any cause,
+  kept or ruled out), or in the
   energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
   at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
   share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
