@@ -150,7 +150,8 @@ enforces it. No candidate had run on any split.
 Written after an independent review of the project, before any language model was called on any split.
 
 - **C2T joins the candidates**: a non-LLM baseline that reads the meter data *and* the documents
-  (`edrift.bench.candidates.text_ml`). Pre-registered for the test run:
+  (`edrift.bench.candidates.text_ml` as of commit `9b9e661`: words matched by `[a-z]+`, traps left out of the text
+  model, the refusal probability left to C2). Pre-registered for the test run:
   - its probabilities are C2's (the same trees, trained on train) multiplied by those of a multinomial naive Bayes on
     the documents' words: p(cause) ~ p_C2(cause) x p_NB(cause), a weight of 1 fixed by rule, not tuned;
   - the naive Bayes is fitted on train **and dev**. Each split has its own phrasing; fitted on train alone it is at

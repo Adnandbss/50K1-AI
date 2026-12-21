@@ -46,7 +46,7 @@ compare the agent with strong baselines that use no language model, publish what
   | C2 gradient boosting | meter data | 67 % | 93 % | 35 % |
   | C2T, train-only variant | meter data and documents | 57 % | 80 % | 65 % |
 
-  The agent will need about 77 % on the test split. C2T multiplies C2's probabilities by those of a naive Bayes on
+  The agent will need at least about 77 % on the test split (C2 plus 10 points; C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
   the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
   the test run it learns from train and dev, where it reads unseen phrasing (47 % top-1 on words alone in the audit),
   and its test score cannot be previewed on dev.

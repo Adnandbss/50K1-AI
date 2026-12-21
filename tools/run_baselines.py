@@ -1,6 +1,8 @@
 """Run C1 (rules), C2 (gradient boosting) and C2T (gradient boosting with document text) on a split, and score them.
 
-C2 and C2T are trained on the train split. The default split is dev; the test split is for the final evaluation
+C2 and C2T's trees are trained on the train split. C2T's text model learns from train and dev on the test split, as
+pre-registered (criteria, addendum 3), with its train-only variant reported alongside; on dev only the train-only
+variant exists. The default split is dev; the test split is for the final evaluation
 (phase 4, docs/criteria.md) and must be named explicitly. Answers go to runs/answers_<candidate>_<split>.jsonl.
 Usage: uv run python tools/run_baselines.py [dev|test]   (needs runs/features.csv, from tools/make_features.py)
 """
@@ -57,13 +59,14 @@ def main() -> None:
     rows = features.set_index("case_id").loc[[c.case_id for c in cases]].reset_index()
     report("c1_rules", cases, [rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in rows.iterrows()], split)
     report("c2_gbdt", cases, ml.answers(model, rows), split)
-    # C2T's text model learns from train and dev for the test run (criteria, addendum 3); on dev, from train only,
-    # a variant that cannot read dev's unseen phrasing and so says nothing about the text's value
-    text_cases = [c for c in load("train") + (load("dev") if split == "test" else []) if c.kind != "trap"]
-    fused = text_ml.train(model, [c.context for c in text_cases], [c.expected for c in text_cases])
     documents = {c.case_id: c.context for c in cases}
-    name = "c2t_gbdt_text" if split == "test" else "c2t_gbdt_text_train_only"
-    report(name, cases, text_ml.answers(fused, rows, documents), split)
+    variants = {"c2t_gbdt_text_train_only": load("train")}
+    if split == "test":  # the pre-registered C2T: its text model learns from train and dev
+        variants["c2t_gbdt_text"] = load("train") + load("dev")
+    for name, text_cases in variants.items():
+        learned = [c for c in text_cases if c.kind != "trap"]
+        fused = text_ml.train(model, [c.context for c in learned], [c.expected for c in learned])
+        report(name, cases, text_ml.answers(fused, rows, documents), split)
 
 
 if __name__ == "__main__":
