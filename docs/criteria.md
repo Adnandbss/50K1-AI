@@ -234,3 +234,41 @@ delivered answer is traced to a cited result.
   whole hours, 70 % of small integers from 1 to 31 (against 13, 27, 6, 27 and 68 % with the first reports' own
   citations, and 16, 40, 9, 35 and 80 % with every result). Real reports therefore sit between the two-result row
   quoted in addendum 4 and the "all ten data tools" row of the walkthrough's table (at the latter for percentages).
+
+## Addendum 6 (2026-12-21): cleaner labels, before any run on the test split
+
+Written after the first full dev run of the agent, and before the cases were regenerated. A review of that run found
+that part of the benchmark's ground truth was wrong. No candidate has been run on the test split in its final
+evaluation, and no language model has seen it; the rules below were set from train and dev only.
+
+**What was wrong**, measured on the 346 train and dev cases with the unmodified data:
+
+- *Buildings drift on their own.* Before any injection, the gap between actual and expected energy over the requested
+  period already passed 5 % in 37 % of the cases and 10 % in 11 %. In 51 of the 194 consumption-fault cases that
+  background was larger than the injected fault, so the label named the smaller of two changes.
+- *Weather and no fault overlapped.* A weather case needs a rise of at least 10 %, but no-fault windows were never
+  checked for one: 23 of 51 had it. In the other direction, 6 of 36 weather cases rose by less than 10 % over the
+  requested period, which is what a candidate can see.
+
+**New rules for a host window**, applied to the unmodified data over the requested period, with the reference model
+the analysis tools use. The first two apply to every cause alike (traps aside, which have no readings to check), so
+that passing them says nothing about the cause:
+
+1. the gap to expectation is at most 5 % in all, and at most 10 % within occupied and within unoccupied hours;
+2. the hours of the week counted as occupied differ by at most 16 of 168 between the reference model the tools fit
+   and the 2018 model the injector uses;
+3. a consumption fault or a closure adds or removes at least as much, as a share of energy, as the background gap
+   (and still at least 1 %);
+4. a weather case shows, over the requested period against the same number of days before, a rise of at least 10 % in
+   both actual and expected energy, besides the cold spell and the 28-day rise it already needed; a no-fault case
+   shows less than 10 % on all three;
+5. the season (January to March, or September to November) is drawn before the window, so that rule 4 does not push a
+   cause into one season more than the weather itself does.
+
+**What does not change**: the injected faults and their sizes, the buildings of each split, the number of cases by
+cause, the documents, the traps, the metrics, the rules R1 to R4, the floors and the budget.
+
+**What it costs**: the cases are easier than before for every candidate that reads the meter, since a gap now more
+often means a fault. Scores before and after this addendum cannot be compared; every baseline is run again, and the
+agent must beat the new ones. The benchmark also says less about buildings that drift on their own, which real ones
+do: this joins the known limits. The thresholds were not chosen by looking at the agent's score under them.
