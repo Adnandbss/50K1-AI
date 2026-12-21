@@ -200,8 +200,8 @@ the candidates of the table and the evidence floor of R2 are implemented, where 
 - **The evidence floor (R2)** is enforced before an answer is delivered. Evidence must copy a value from a named field
   of a named result; every number in the report's text must be found in the results the report cites as evidence, or
   in the energy manager's question (rounded or unsigned; a percentage only as a share, a change or a ratio times
-  100; a time only as a time of day). ISO dates, refs of results that exist and a few stated constants are not
-  counted; a date in words counts its numbers (`edrift.agent.report`). For C0 and C3 the material in their first
+  100; a time only as a time of day). Full ISO dates, refs of results that exist and a few stated constants are not
+  counted; a time after an ISO date, a year-month and a date in words count their numbers (`edrift.agent.report`). For C0 and C3 the material in their first
   message counts only where the report cites it. A report that fails twice is not delivered and counts as an
   abstention.
 - **Consequence for the evidence metric**: on delivered answers it is 100 % by construction. It is therefore reported
@@ -211,6 +211,6 @@ the candidates of the table and the evidence floor of R2 are implemented, where 
   cited results, for each form of number tested (`tools/measure_tracing.py`; the full table is in
   `docs/agent_walkthrough.md`). On 20 dev cases, with compare_period and gap_by_hour cited: 6 % of whole
   percentages, 14 % of round-ten percentages, 5 % of integers up to 500, 12 % of one-decimal values, 23 % of whole
-  hours (the hours gap_by_hour names), 57 % of small integers from 1 to 31.
-- This addendum was revised before the branch was merged, after the second, third and fourth reviews of the
+  hours (the hours gap_by_hour names), 57 % of small integers from 1 to 31 (66 % with the documents cited too).
+- This addendum was revised before the branch was merged, after the second to fifth reviews of the
   guardrail; no model had been called.

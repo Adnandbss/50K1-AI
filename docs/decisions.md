@@ -229,7 +229,8 @@ dev results, 54 of 99 invented percentages passed. It also rejected correct repo
 04.03.2019). The fix: evidence copies its value exactly; numbers are traced against the results the report cites and
 the request only; a percentage matches only a share, a change or a ratio. (Its rule for years, skipped after a word
 that says so, was itself replaced after the second review, below.) The chance rate is measured
-(`tools/measure_tracing.py`): with two typical results cited, 6 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
+(`tools/measure_tracing.py`): with two typical results cited, 6 % of invented percentages and 4 % of integers
+passed at that stage. Each bypass the review found is now
 a test that must fail.
 
 **A second review, on Fable 5.2, found the regular expressions were still the wrong tool.** Removing "dates" before
@@ -249,8 +250,8 @@ from 1 to 31 after a month name ("In January 28 % of the gap sat at night" passe
 the tokenizer raise, which would have lost a paid case. Now no date, year or constant is exempt when a unit or a
 quantity word follows it, or when it ends another number ("0.12 May"); the separators are parsed defensively; a time
 of day matches only a field that holds one (it matched any number from 0 to 24, and 30 % of invented whole hours
-passed with two results cited). The chance table now covers every form the guardrail reads, round tens and whole
-hours included, and the walkthrough names what it still cannot catch. The run script stops on errors that would
+passed with two results cited). The chance table now covers each form tested, round tens and whole hours
+included, and the walkthrough names what it still cannot catch. The run script stops on errors that would
 fail every case, survives a torn answer line, and its dry run computes the reservation exactly as the loop does.
 
 **The fourth review closed the question by changing the design.** It still found sentences where a date in words hid
@@ -263,6 +264,12 @@ invented "12 days" passes about half the time with two results cited. The same r
 or pm read correctly ("5:15 pm"), mixed separators parsed both ways ("9.000,0"), relative fields recognised by the
 words of their name (a count of days under relative_gap_vs_cold is not a share), and the run script stopping on a
 rejected request and exiting with an error code.
+
+**The fifth review found nothing blocking** and judged the branch ready to merge. It named one exemption worth
+closing before any paid run: a time written after an ISO date was removed with the date, so "2019-02-11 03:00" was
+never checked, in the very form the prompt asks for. Now only a full ISO date is left out; the time after it is read
+and traced, a year-month counts its numbers, and a time taken from a document matches only a time. The run script
+exits with an error code when any case failed, and the chance table adds rows with the documents cited.
 
 **Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
 agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report

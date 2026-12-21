@@ -105,10 +105,11 @@ Before the report is accepted, `report.check` verifies, in code:
   energy manager's question (the site's id): as written, rounded or without its sign; a whole number ending in zeros
   at its significant figures, within 5 % (about 1,500 for 1,482); MWh as thousands of kWh; a percentage only as a
   share, a change or a ratio times 100 ("per cent" and "percentage points" included); a time of day (07:30, 5:15 pm)
-  only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document. Dates: only ISO
-  dates (2019-03-04, 2019-02, 2019-03-04 07:30) are left out, and the model is told to write dates that way; a date
-  in words counts its numbers, which pass when they are the year, month, day or time of a date in a cited result or
-  the question ("in 2019", "the note of 12 February 2019 at 10:00"). Also left out: refs of results that exist, and
+  only as a field that holds one (start_hour, largest[0].hour) or the time of a cited document, never as a plain
+  number (12 is not 11:47). Dates: only a full ISO date (2019-03-04) is left out, and the model is told to write
+  dates that way; a time after it is still read (2019-03-04 03:00 claims 03:00); a year-month (2019-02) or a date in
+  words counts its numbers, which pass when they are the year, month, day or time of a date in a cited result or the
+  question ("in 2019", "the note of 12 February 2019 at 10:00"). Also left out: refs of results that exist, and
   a few constants (CO2, m2, ISO 50001, 24/7, "24 hours a day, 7 days a week", "below 15 °C" as the tools state the
   degree-day base, Q1 to Q4). Every other run of digits counts, glued to a letter or not; a decimal comma (0,87) and
   mixed separators (1.234,5) are read as written. This is rule R2 of the criteria: 100 % of the numbers in a
@@ -121,9 +122,12 @@ fails twice is not delivered: the case counts as an abstention, and its numbers 
 
 What the guardrail cannot catch: a number written in words, or with a scale word or an exponent ("45 thousand",
 "45k", "4.5e3" are read by their digits), a fraction (1/3 is read as 1 and 3), or a true number used to argue a wrong
-point. A few tokens match almost anything ("0", "0 MWh"), and a year of the investigation's dates passes as a number
-("2019 kWh"). It also rejects some true sentences: a space as thousands separator ("1 482"), a complement the model
-computed (78.5 % for 1 - 0.215), a clock time read off an hourly profile rather than an hour field.
+point. A few tokens match almost anything ("0", "0 MWh"), "100 %" is read within 5 points, and a year of the
+investigation's dates passes as a number ("2019 kWh"). Hours and percentages written other ways ("7 a.m.", "7
+o'clock", "12 points", "12 pct") are read as plain numbers, the weakest form (small integers, below). It also rejects
+some true sentences: a space as thousands separator ("1 482"), a complement or a difference the model computed (78.5 %
+for 1 - 0.215), a clock time read off an hourly profile rather than an hour field, a confidence repeated in the text
+(the prompt says not to).
 
 And a number written with little precision can match a value of a cited result by chance. `tools/measure_tracing.py`
 measures how often, on 20 dev cases, for each form of number it tests (share of invented numbers that pass, mean
@@ -133,21 +137,24 @@ over the cases):
 |---|---|---|---|---|---|---|---|---|
 | compare_period | 3 % | 5 % | 2 % | 3 % | 2 % | 3 % | 0 % | 25 % |
 | compare_period and gap_by_hour | 6 % | 14 % | 5 % | 4 % | 12 % | 6 % | 23 % | 57 % |
+| the same and the site's documents (C5) | 6 % | 14 % | 5 % | 4 % | 13 % | 6 % | 23 % | 66 % |
+| the documents only (C0) | 0 % | 0 % | 2 % | 1 % | 2 % | 3 % | 0 % | 36 % |
 | all ten data tools | 15 % | 33 % | 17 % | 5 % | 23 % | 14 % | 34 % | 81 % |
 
 Round tens pass more often because "20 %" is read at its precision (19 to 21 %). Whole hours pass when a cited
 result names those hours (gap_by_hour lists the six hours with the largest gap). Small integers are the weak spot:
 results are full of them (counts of days, hours, the parts of dates), so an invented "12 consecutive days" passes
 about half the time; it is also why a date must be written in ISO form, where its numbers are not read at all. An
-abstention or a refusal that cites nothing is traced against all results (the last row).
+abstention or a refusal that cites nothing is traced against all results (the last row, documents aside).
 
-Four reviews shaped these rules. The first version traced numbers against every result and read any value as a
+Five reviews shaped these rules. The first version traced numbers against every result and read any value as a
 possible percentage: more than half of invented percentages passed. The second review found ordinary sentences that
 slipped through ("an excess of 87 may come", "in 2050 units", a ref that does not exist) and true ones that were
 rejected ("about 1,500 kWh", "early 2019"). The third found that a month name swallowed the figure after it ("In
 January 28 % of the gap...") and that times matched any small number. The fourth showed that no list of what may
 follow a date can be complete ("In February 12 consecutive days..."), so dates in words are no longer recognised at
-all. Each sentence is now a test. The evidence list, which ties a value to one field of one result, remains the
+all. The fifth found that a time written after an ISO date was swallowed with it, in the very form the prompt asks
+for; it is read now. Each sentence is now a test. The evidence list, which ties a value to one field of one result, remains the
 stronger check.
 
 ## 6. The other model candidates
@@ -178,9 +185,10 @@ uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases
 The dry run calls nothing: it sizes each case's first request and prints what the meter will reserve for the first
 call, computed exactly as the loop computes it (for Opus, about 2.4 USD: the worst case on Opus 5.5 and on both
 fallback models; real calls cost far less). A paid run needs credentials (`ant auth login`, or `ANTHROPIC_API_KEY`)
-and stops once it has spent `--max-usd`. A case that fails is written to `errors.jsonl` and the run goes on, except
-on an authentication, permission, unknown-model or rejected-request error, which would fail every case and stops
-the run with exit code 1. `--resume`
+and stops once it has spent `--max-usd`. A case that fails is written to `errors.jsonl` (the failures of the latest
+invocation) and the run goes on, except on an authentication, permission, unknown-model or rejected-request error,
+which would fail every case and stops the run. The exit code is 1 when a case failed or the run stopped on an
+error. `--resume`
 reruns only the cases without an answer (and those whose answer line was torn by an interruption); an existing run
 is never overwritten without `--overwrite`. The test split refuses to run without `--final`.
 

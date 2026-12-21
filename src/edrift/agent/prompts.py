@@ -33,7 +33,7 @@ value copied exactly as the result gives it.
 sign, or write a share as a percentage (0.12 as 12 %). Do not write numbers you computed yourself; the report is \
 checked and rejected if a number cannot be found. Write dates as YYYY-MM-DD (a date in words counts as numbers), \
 and a time of day only as an hour field gives it (start_hour, stop_hour, largest[0].hour); otherwise say it in \
-words (at night, in the evening).
+words (at night, in the evening). Do not repeat your confidences in the text: they are in the confidence field.
 - Leave a field empty ("") when it has no value: an unlocated start, an end that has not come, no refusal.
 - rejected: the causes you considered and ruled out, with the reason. site_checks: what someone on site should \
 look at to confirm the first cause.

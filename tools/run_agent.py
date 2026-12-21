@@ -10,9 +10,11 @@ and every call still goes through the ledger's 100 USD cap. The dev split is the
 final evaluation (phase 4) and needs --final.
 
 Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl. A case
-that fails (an API error after the SDK's retries, a bug) is written to errors.jsonl and the run goes on; the budget
-cap stops it. An existing run is never overwritten by accident: --resume runs only the cases it has no answer for
-(failed cases included), --overwrite starts it again.
+that fails (an API error after the SDK's retries, a bug) is written to errors.jsonl, which lists the failures of the
+latest invocation only, and the run goes on. The budget cap stops it, and so does an error that would fail every case
+(authentication, permission, unknown model, rejected request). The exit code is 1 if a case failed or the run
+stopped on an error; reaching --max-usd is a planned stop (exit 0). An existing run is never overwritten by
+accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again.
 """
 
 from __future__ import annotations
@@ -78,8 +80,13 @@ def main() -> None:
     cfg = AgentConfig(model=args.model, effort=args.effort, max_tokens=args.max_tokens, max_turns=args.max_turns)
     cases = load(args.split)
     if args.case_ids:
+        unknown = set(args.case_ids) - {c.case_id for c in cases}
+        if unknown:
+            sys.exit(f"no such case in the {args.split} split: {', '.join(sorted(unknown))}")
         cases = [c for c in cases if c.case_id in set(args.case_ids)]
-    if args.cases:
+    if args.cases is not None:
+        if args.cases < 1:
+            sys.exit("--cases must be at least 1")
         cases = cases[: args.cases]
     run = args.run or f"{NAMES[kind]}_{args.model}_{args.effort}_{args.split}"
     out = ROOT / "runs" / "agent" / run
@@ -118,7 +125,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     spent_before = meter.spent
     answers, outcomes, done = [], [], []
-    stopped = False
+    stopped, failed = False, 0
     for case in cases:
         if meter.spent - spent_before >= args.max_usd:
             print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
@@ -128,6 +135,7 @@ def main() -> None:
             answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
         except BudgetExceeded as e:
             print(f"stopping: {e}")
+            stopped = True
             break
         except (
             anthropic.AuthenticationError,
@@ -142,6 +150,7 @@ def main() -> None:
             with errors_file.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n")
             print(f"{case.case_id} failed: {type(e).__name__}: {e}")
+            failed += 1
             continue
         answers.append(answer)
         outcomes.append(outcome)
@@ -153,7 +162,7 @@ def main() -> None:
               f"{outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns, {outcome.tool_calls} tools, "
               f"numbers {answer.numbers_traced}/{answer.numbers_cited}")  # fmt: skip
     if not done:
-        sys.exit(1 if stopped else 0)
+        sys.exit(1 if stopped or failed else 0)
     costs = [o.usd for o in outcomes]
     ends = dict(Counter(o.reason for o in outcomes))
     models = dict(Counter(m for o in outcomes for m in o.models))
@@ -163,7 +172,8 @@ def main() -> None:
     print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
     s = summary(score_all(done, answers))
     print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
-    if stopped:
+    if stopped or failed:
+        print(f"{failed} case(s) failed (errors.jsonl)" + ("; the run stopped early" if stopped else ""))
         sys.exit(1)
 
 

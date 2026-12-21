@@ -465,6 +465,10 @@ def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, reques
         "Since January 19 kilowatt-hours per night are wasted.",
         "The 13 March episodes were the largest.",
         "It rose 9.000,0 kWh.",  # mixed separators, read as 9,000
+        # what the fifth review found: a time written after an ISO date, a year-month used as a quantity
+        "The load jumped on 2019-02-11 03:00 and stayed high.",
+        "It peaked at 2019-02-11T03:45 every night.",
+        "The extra load of 2019-12 kWh per night.",
     ],
 )
 def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
@@ -499,6 +503,10 @@ def test_a_date_in_words_passes_as_parts_of_a_cited_date() -> None:
     excerpt = "the ventilation in wing B ran all night"
     body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "d1", "field": "text", "value": excerpt}]
     assert check(body, REAL, TZ).problems == []
+    body["summary"] = "The note was logged at 2019-02-12 10:00; the gap was 4 %."  # the time of the cited note
+    assert check(body, REAL, TZ).problems == []
+    body["summary"] = "The note says 10 units ran; the gap was 4 %."  # 10 is not the note's 10:00
+    assert any("10" in p for p in check(body, REAL, TZ).problems)
     body["summary"] = "The note of 14 February says so; the gap was 4 %."  # no cited date has a 14th
     assert any("14" in p and "YYYY-MM-DD" in p for p in check(body, REAL, TZ).problems)
 

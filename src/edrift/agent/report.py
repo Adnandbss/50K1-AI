@@ -165,15 +165,15 @@ class Report(BaseModel):
 
 
 # --- numbers ----------------------------------------------------------------------------------------------------
-# The only date form left out of the count is ISO (2019-02-11, 2019-02, 2019-02-11 07:30), which cannot be mistaken
-# for a quantity; the model is told to write dates that way. A date in words counts its numbers like any figure:
-# they pass when they are the year, month, day or time of a date in a cited result or the question. Earlier versions
-# exempted dates in words and years by pattern; three reviews in a row found sentences where the pattern swallowed a
-# real figure ("In February 12 consecutive days..."), because what may follow a date cannot be listed.
-ISO_DATE = re.compile(
-    r"(?<![\d.,])\b((?:19|20)\d{2})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?"
-    r"(?:[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?)?\b(?![.,]\d)"
-)
+# The only date form left out of the count is a full ISO date (2019-02-11), which cannot be mistaken for a quantity,
+# and the model is told to write dates that way. A time after it is still read (2019-02-11 03:00 claims 03:00); a
+# year-month (2019-02) and a date in words count their numbers like any figure: they pass when they are the year,
+# month, day or time of a date in a cited result or the question. Earlier versions exempted dates in words and years
+# by pattern; reviews kept finding sentences where the pattern swallowed a real figure ("In February 12 consecutive
+# days..."), because what may follow a date cannot be listed.
+ISO_DATE = re.compile(r"(?<![\d.,])\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?:T(?=\d)|\b(?![.,]\d))")
+"""a full ISO date; a time after it is left in place, to be read and traced as a time of day (2019-02-11 03:00)"""
+ISO_TIME = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])[T ]([01]\d|2[0-3]):([0-5]\d)")
 CONSTANTS = re.compile(
     r"\bCO2\b|/m[23]\b|\bm[23]\b|\bISO\s?50001\b|\b24/7\b|\b24 hours a day\b|\b7 days a week\b"
     r"|\bbelow 15\s?°\s?C\b|\bQ[1-4]\b"
@@ -306,6 +306,8 @@ class Known:
     value: float
     relative: bool
     hour: bool = False
+    clock: bool = False
+    """written as a time (11:47): matches only a time, never a plain number (12 is not 11:47)"""
 
 
 def date_parts(text: str) -> list[Known]:
@@ -313,9 +315,9 @@ def date_parts(text: str) -> list[Known]:
     cited result or of the question in words ("3 February 2019 at 11:47")."""
     out = []
     for m in ISO_DATE.finditer(text):
-        out += [Known(float(m.group(k)), False) for k in (1, 2, 3) if m.group(k)]
-        if m.group(4):
-            out.append(Known(int(m.group(4)) + int(m.group(5)) / 60, False, hour=True))
+        out += [Known(float(m.group(k)), False) for k in (1, 2, 3)]
+    for m in ISO_TIME.finditer(text):
+        out.append(Known(int(m.group(4)) + int(m.group(5)) / 60, False, hour=True, clock=True))
     return out
 
 
@@ -325,7 +327,7 @@ def corpus(results: Iterable[object], request: str = "") -> list[Known]:
     numeric field may be read as a percentage only if it holds a relative value, as a time only if it holds one."""
 
     def from_text(text: str) -> list[Known]:
-        figures = [Known(c.value / 100 if c.percent else c.value, c.percent, c.hour) for c in numbers_in(text)]
+        figures = [Known(c.value / 100 if c.percent else c.value, c.percent, c.hour, c.hour) for c in numbers_in(text)]
         return figures + date_parts(text)
 
     out = from_text(request)
@@ -348,7 +350,7 @@ def traced(cited: Cited, known: list[Known]) -> bool:
         return any(k.hour and abs(k.value - cited.value) <= tolerance for k in known)
     if cited.percent:
         return any(k.relative and abs(100 * k.value - cited.value) <= tolerance for k in known)
-    return any(abs(k.value - cited.value) <= tolerance for k in known)
+    return any(not k.clock and abs(k.value - cited.value) <= tolerance for k in known)
 
 
 def _normal(text: str) -> str:

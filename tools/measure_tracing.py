@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from edrift.agent.report import Cited, corpus, numbers_in, traced
-from edrift.bench.candidates.llm import measures_material
+from edrift.bench.candidates.llm import documents_material, measures_material
 from edrift.bench.cases import Case, Host, host, materialize
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,9 +31,11 @@ INVENTED: dict[str, list[Cited]] = {
     "round thousands 1,000-100,000": [numbers_in(f"{v:,}")[0] for v in range(1000, 100001, 1000)],
     "small integers 1-31": [numbers_in(f"February {v}")[0] for v in range(1, 32)],
 }
-SCOPES = {
+SCOPES: dict[str, list[str] | None] = {
     "compare_period": ["compare_period"],
     "compare_period + gap_by_hour": ["compare_period", "gap_by_hour"],
+    "compare_period + gap_by_hour + documents": ["compare_period", "gap_by_hour", "document"],
+    "documents only (C0)": ["document"],
     "all ten data tools": None,
 }
 
@@ -45,15 +47,20 @@ def main() -> None:
     hosts: dict[str, Host] = {}
     rates: dict[tuple[str, str], list[float]] = {}
     for case in cases:
-        material = measures_material(materialize(case, hosts.setdefault(case.building, host(case.building))))
+        data = materialize(case, hosts.setdefault(case.building, host(case.building)))
+        material = {**measures_material(data), **documents_material(data)}
         for scope, tools in SCOPES.items():
-            chosen = [e["result"] for e in material.values() if tools is None or e["tool"] in tools]
+            chosen = [
+                e["result"]
+                for e in material.values()
+                if (tools is None and e["tool"] != "document") or (tools and e["tool"] in tools)
+            ]
             known = corpus(chosen, case.request.question)
             for kind, numbers in INVENTED.items():
                 rates.setdefault((scope, kind), []).append(np.mean([traced(c, known) for c in numbers]))
     print(f"share of invented numbers that pass by chance, mean over {len(cases)} dev cases (min-max):")
     for (scope, kind), values in rates.items():
-        print(f"  cited {scope:30s} {kind:29s} {np.mean(values):5.0%}  ({min(values):.0%}-{max(values):.0%})")
+        print(f"  cited {scope:42s} {kind:29s} {np.mean(values):5.0%}  ({min(values):.0%}-{max(values):.0%})")
 
 
 if __name__ == "__main__":
