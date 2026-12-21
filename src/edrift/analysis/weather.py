@@ -6,11 +6,17 @@ does. Comparing two shares tells them apart: the share of the reference heating 
 (`slope_share`) and the share of energy it adds (`gap_share`). They are about equal for a uniform change; the slope
 share is well above the energy share when the change grows with cold. Over a short or cold-only period the slopes
 are noisy: their standard errors say how much. Weather alone moves the expected load, not the gap.
+
+A few winter weeks rarely span enough temperatures for a slope, so the daily gap is also set against three simple
+shapes, each with one free size: a constant amount, a share of the expected load, an amount per degree-day. The shape
+that leaves least unexplained is a clue, not a proof: on 30 heating faults of the train cases the cold came first 16
+times, against 2 of 30 step changes in proportion to the load and 6 of 30 of constant power.
 """
 
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -20,6 +26,9 @@ from edrift.analysis.workspace import Window, Workspace, rounded
 
 HEATING_BASE_C = 15.0
 MIN_DAYS = 14
+
+
+Shape = Literal["constant", "load", "cold"]
 
 
 class Slope(BaseModel):
@@ -71,6 +80,28 @@ class WeatherSensitivity(BaseModel):
         "this meter)"
     )
     slope_share_standard_error: float | None = Field(description="compare the two shares against this uncertainty")
+    best_shape: Shape | None = Field(
+        description="which simple shape explains the daily gap best: constant (the same amount every day), load (a "
+        "share of the expected load) or cold (an amount per degree-day). A clue only, to weigh by how far apart the "
+        "three unexplained shares are; it means nothing when all three are near 1"
+    )
+    unexplained_share_constant: float | None = Field(
+        description="part of the daily gap the constant shape leaves unexplained, 0 (none) to 1 (all of it)"
+    )
+    unexplained_share_load: float | None
+    unexplained_share_cold: float | None
+
+
+def _shapes(gap: np.ndarray, expected: np.ndarray, hdd: np.ndarray) -> dict[Shape, float] | None:
+    """For each shape, the root mean square of what it leaves of the daily gap, over that of the gap itself."""
+    size = float(np.sqrt((gap**2).mean())) if len(gap) >= MIN_DAYS else 0.0
+    if size == 0 or np.ptp(hdd) < 2.0:
+        return None
+    drivers: dict[Shape, np.ndarray] = {"constant": np.ones(len(gap)), "load": expected, "cold": hdd}
+    return {
+        name: float(np.sqrt(((gap - x * float(x @ gap) / float(x @ x)) ** 2).mean())) / size
+        for name, x in drivers.items()
+    }
 
 
 def weather_sensitivity(ws: Workspace, start: date | None = None, end: date | None = None) -> WeatherSensitivity:
@@ -84,6 +115,7 @@ def weather_sensitivity(ws: Workspace, start: date | None = None, end: date | No
     hdd = now["hdd"].to_numpy()
     reference_slope = _slope(ref["a"].to_numpy(), ref["hdd"].to_numpy(), ref["dow"].to_numpy())
     gap_slope = _slope(gap, hdd, None)
+    shapes = _shapes(gap, now["e"].to_numpy(), hdd)
     expected_total = float(now["e"].sum())
     # the shares divide by the reference slope: only for a building whose load clearly grows with cold
     heated = (
@@ -106,4 +138,8 @@ def weather_sensitivity(ws: Workspace, start: date | None = None, end: date | No
         slope_share_standard_error=rounded(gap_slope.standard_error / reference_slope.value, 3)  # type: ignore[operator]
         if heated and gap_slope.standard_error is not None
         else None,
+        best_shape=min(shapes, key=lambda name: shapes[name]) if shapes else None,
+        unexplained_share_constant=rounded(shapes["constant"], 3) if shapes else None,
+        unexplained_share_load=rounded(shapes["load"], 3) if shapes else None,
+        unexplained_share_cold=rounded(shapes["cold"], 3) if shapes else None,
     )

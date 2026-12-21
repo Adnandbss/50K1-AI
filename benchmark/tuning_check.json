@@ -1,0 +1,51 @@
+{
+  "rule": "criteria addendum 7: first train cases in file order",
+  "small_faults": [
+    "train-012",
+    "train-018",
+    "train-020",
+    "train-022",
+    "train-023",
+    "train-029",
+    "train-047",
+    "train-068",
+    "train-069",
+    "train-072",
+    "train-079",
+    "train-086",
+    "train-092",
+    "train-094",
+    "train-098",
+    "train-102"
+  ],
+  "weather": [
+    "train-000",
+    "train-007",
+    "train-015",
+    "train-019",
+    "train-027",
+    "train-065",
+    "train-070",
+    "train-075"
+  ],
+  "no_fault": [
+    "train-001",
+    "train-003",
+    "train-013",
+    "train-016",
+    "train-017",
+    "train-024",
+    "train-042",
+    "train-044"
+  ],
+  "heating": [
+    "train-006",
+    "train-008",
+    "train-033",
+    "train-034",
+    "train-035",
+    "train-051",
+    "train-054",
+    "train-116"
+  ]
+}

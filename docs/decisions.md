@@ -454,3 +454,23 @@ per case), a median of 31 seconds, 56 first reports accepted without a repair, n
   of the six planted notes (Sonnet: one).
 
 One run per model, so chance between runs is not measured. Spending so far: 7.63 USD.
+
+## Tuning round 2, prepared without a run (criteria addendum 7)
+
+**Fewer runs.** The owner asked why every change was followed by a full run. Each one costs money, and tuning again and
+again on the same 60 cases fits the prompt to them. So: changes are grouped, tried on a few train cases chosen
+beforehand with a pass mark, then measured once on dev; after that nothing changes before the test.
+
+**A small total is not an all-clear.** Opus set aside faults it had seen because the gap over the whole period was small.
+The weather definition written in round 1 invited it ("even when the gap to expectation is small"); it is gone. The
+prompt now says what an energy manager knows: a fault confined to a few hours or days adds little to a total, and a
+scattered gap that matches nothing is noise.
+
+**Telling heating from a step change.** On train, asking whether the daily gap follows the cold rather than the load ranks
+a heating fault above a step change 89 % of the time, against 64 to 67 % for the measures the tool had. Much of that is
+the injector, whose steps are a share of the load. Against the best of a constant amount and a share of the load, the
+clue is weaker and more honest, and it survives when the steps are remade as constant power. The tool gives the three
+figures and leaves the judgement to the reader. The other measure that separated them well, how the gap splits
+between busy and idle hours, was left as it is: that difference belongs to the injector alone.
+
+**The baselines got it as well**, and C2 rose to 80 %. Keeping it from them would have made the comparison unfair.

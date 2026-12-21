@@ -117,8 +117,10 @@ SPECS: tuple[ToolSpec, ...] = (
         "weather_sensitivity",
         "How the load depends on cold: the heating slope (kWh per hour per degree-day below 15 °C) in the reference "
         "period and in the period, how the gap moves with cold, and slope_share against gap_share with its standard "
-        "error. A gap that grows with cold points to heating sensitivity; a rise the expectation already explains "
-        "points to weather.",
+        "error. Also which simple shape explains the daily gap best (best_shape: the same amount every day, a share of "
+        "the load, or an amount per degree-day), the better guide when a few weeks span too few temperatures for a "
+        "slope. A gap that follows cold points to heating sensitivity; a rise the expectation already explains points "
+        "to weather.",
         PERIOD,
     ),
     ToolSpec(
