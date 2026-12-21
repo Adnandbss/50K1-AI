@@ -1,0 +1,63 @@
+"""Run C1 (rules) and C2 (gradient boosting) on a split and print their scores.
+
+C2 is trained on the train split. The default split is dev; the test split is for the final evaluation (phase 4,
+docs/criteria.md) and must be named explicitly. Answers go to runs/answers_<candidate>_<split>.jsonl.
+Usage: uv run python tools/run_baselines.py [dev|test]   (needs runs/features.csv, from tools/make_features.py)
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from edrift.bench.answer import Answer
+from edrift.bench.candidates import ml, rules
+from edrift.bench.cases import Case
+from edrift.bench.features import NAMES
+from edrift.bench.score import Interval, score_all, summary
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(split: str) -> list[Case]:
+    return [
+        Case.model_validate_json(line)
+        for line in (ROOT / "benchmark" / "cases" / f"{split}.jsonl").read_text().splitlines()
+    ]
+
+
+def report(name: str, cases: list[Case], answers: list[Answer], split: str) -> None:
+    (ROOT / "runs" / f"answers_{name}_{split}.jsonl").write_text("".join(a.model_dump_json() + "\n" for a in answers))
+    scores = score_all(cases, answers)
+    s = summary(scores)
+
+    def show(key: str) -> str:
+        v = s[key]
+        return f"{v[0]:.0%} [{v[1]:.0%}, {v[2]:.0%}]" if isinstance(v, tuple) else f"{v:.2f}"
+
+    usefulness = s["usefulness"]
+    assert isinstance(usefulness, Interval)
+    print(
+        f"{name} on {split} ({len(cases)} cases): top-1 {show('top1')}, top-3 {show('top3')}, usefulness "
+        f"{usefulness.estimate:.0f}, false cause {show('false_cause')}"
+    )
+    by_cause = scores.groupby("expected")["top1"].agg(["mean", "size"])
+    print("   top-1 by cause: " + ", ".join(f"{c} {m:.0%}/{n}" for c, (m, n) in by_cause.iterrows()))
+
+
+def main() -> None:
+    split = sys.argv[1] if len(sys.argv) > 1 else "dev"
+    features = pd.read_csv(ROOT / "runs" / "features.csv")
+    train_cases = {c.case_id: c.expected for c in load("train")}
+    train = features[features["split"] == "train"]
+    model = ml.train(train, train["case_id"].map(train_cases))
+    cases = load(split)
+    rows = features.set_index("case_id").loc[[c.case_id for c in cases]].reset_index()
+    report("c1_rules", cases, [rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in rows.iterrows()], split)
+    report("c2_gbdt", cases, ml.answers(model, rows), split)
+
+
+if __name__ == "__main__":
+    main()

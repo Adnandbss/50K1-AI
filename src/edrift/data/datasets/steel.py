@@ -38,6 +38,7 @@ def load(root: Path | None = None) -> Site:
         site_id="uci-steel",
         source="UCI Steel Industry Energy Consumption (CC BY 4.0)",
         category="steel plant",
+        country="KR",
         local_tz="Asia/Seoul",
         primary_meters={"electricity": "Usage_kWh"},
     )

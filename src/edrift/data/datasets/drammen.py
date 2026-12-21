@@ -75,6 +75,7 @@ def load(building_id: str, root: Path | None = None) -> Site:
         category=CATEGORIES.get(raw_meta.get("building_category", ""), raw_meta.get("building_category")),
         floor_area_m2=number("floor_area"),
         year_built=int(year) if year else None,
+        country="NO",
         local_tz="Europe/Oslo",
         notes=raw_meta.get("notes") or None,
         primary_meters=primary,

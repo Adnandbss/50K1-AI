@@ -10,7 +10,9 @@ intervals of the week (RMV2.0 `R/towt_baseline.R`, function `fitLBNLregress`):
 - an interval of the week is occupied when a regression of load on temperature (hinges at 50 and 65 °F)
   under-predicts it more than 65 % of the time; fewer than 3 occupied intervals means none;
 - an interval of the week never seen in the fitting data gets no prediction (NaN), and negative predictions are 0;
-- without temperature, the model is time of week only.
+- without temperature, the model is time of week only;
+- optionally, public holidays count as Sundays (fitting and prediction alike), so that a holiday is expected to
+  look like one instead of showing as a drop. Off by default: the benchmark's case generation uses the plain model.
 
 Differences, stated: RMV2.0 averages several fits weighted around moving centre dates ("timescale days");
 this is one unweighted fit. Mathieu et al. (2011), the method's origin, used six equal temperature intervals over
@@ -19,7 +21,9 @@ the site's range, a single temperature slope when unoccupied, and occupancy set 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -34,9 +38,23 @@ MIN_BEYOND_KNOT = 20
 MINUTES_PER_WEEK = 7 * 24 * 60
 
 
-def interval_of_week(local: pd.DatetimeIndex, interval: pd.Timedelta) -> np.ndarray:
+Holidays = Callable[[int], frozenset[date]]
+"""year -> the public holidays of that year"""
+
+
+def day_of_week(local: pd.DatetimeIndex, holidays: Holidays | None = None) -> np.ndarray:
+    """0 = Monday ... 6 = Sunday, with public holidays counted as Sundays when a calendar is given."""
+    days = local.day_of_week.to_numpy().copy()
+    if holidays is not None:
+        dates = local.normalize().tz_localize(None)
+        off = {pd.Timestamp(d) for year in set(dates.year) for d in holidays(int(year))}
+        days[np.asarray(dates.isin(list(off)))] = 6
+    return days
+
+
+def interval_of_week(local: pd.DatetimeIndex, interval: pd.Timedelta, holidays: Holidays | None = None) -> np.ndarray:
     """0 = the first interval of Monday 00:00 local time."""
-    minutes = local.day_of_week.to_numpy() * 1440 + local.hour.to_numpy() * 60 + local.minute.to_numpy()
+    minutes = day_of_week(local, holidays) * 1440 + local.hour.to_numpy() * 60 + local.minute.to_numpy()
     return (minutes // int(interval / pd.Timedelta(minutes=1))).astype(int)
 
 
@@ -91,6 +109,7 @@ class TowtModel:
     occupied: np.ndarray
     modes: tuple[ModeFit, ...]
     n_obs: int
+    holidays: Holidays | None = None
 
     @property
     def n_params(self) -> int:
@@ -100,7 +119,7 @@ class TowtModel:
         """index: UTC, like the fitting data. NaN where temperature is missing or the interval was never seen."""
         if len(index) > 1:
             check_index(index, self.interval)  # a 15-minute index on an hourly model would be silently 4x off
-        slot = interval_of_week(index.tz_convert(self.local_tz), self.interval)
+        slot = interval_of_week(index.tz_convert(self.local_tz), self.interval, self.holidays)
         out = np.full(len(index), np.nan)
         if self.knots is not None:
             if temp is None:
@@ -130,7 +149,9 @@ def _fit_mode(slot: np.ndarray, segments: np.ndarray, load: np.ndarray, n_slots:
     return ModeFit(slots=slots, level=coef[: len(slots)], slopes=coef[len(slots) :])
 
 
-def fit_towt(load: pd.Series, local_tz: str, temp: pd.Series | None = None) -> TowtModel:
+def fit_towt(
+    load: pd.Series, local_tz: str, temp: pd.Series | None = None, holidays: Holidays | None = None
+) -> TowtModel:
     """load (and temp) on a regular UTC DatetimeIndex; local_tz sets the interval of the week."""
     index = load.index
     assert isinstance(index, pd.DatetimeIndex)
@@ -149,15 +170,15 @@ def fit_towt(load: pd.Series, local_tz: str, temp: pd.Series | None = None) -> T
     known = ~np.isnan(y) & ~np.isnan(t)
     if known.sum() < 2 * n_slots:
         raise ValueError(f"TOWT needs at least two weeks of readings, got {int(known.sum())}")
-    slot = interval_of_week(index[known].tz_convert(local_tz), interval)
+    slot = interval_of_week(index[known].tz_convert(local_tz), interval, holidays)
     y, t = y[known], t[known]
 
     if temp is None:
         only = _fit_mode(slot, np.zeros((len(y), 0)), y, n_slots)
-        return TowtModel(local_tz, interval, None, np.zeros(n_slots, dtype=bool), (only,), len(y))
+        return TowtModel(local_tz, interval, None, np.zeros(n_slots, dtype=bool), (only,), len(y), holidays)
     knots = trim_knots(t, KNOTS_C)
     segments = temperature_segments(t, knots)
     occupied = occupancy(y, t, slot, n_slots)
     by_mode = (occupied[slot], ~occupied[slot])
     modes = tuple(_fit_mode(slot[rows], segments[rows], y[rows], n_slots) for rows in by_mode if rows.any())
-    return TowtModel(local_tz, interval, knots, occupied, modes, len(y))
+    return TowtModel(local_tz, interval, knots, occupied, modes, len(y), holidays)
