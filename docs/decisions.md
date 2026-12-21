@@ -62,3 +62,31 @@ clipped at zero, as RMV2.0 does (`tools/measure_towt.py` lists them). The 2014 e
 **Type checking.** pyright in standard mode, with `pandas-stubs`: without the stubs, pandas' own annotations
 produced over a hundred false errors (116 then, 120 at review); with them, 3 real ones, fixed. Strict mode is not
 used: numpy and pandas generics make it mostly noise at this stage.
+
+## Phase 1: the benchmark (2026-12-21)
+
+**The daily detector is too sensitive at daily step; the benchmark does not depend on it.** Run on the real 2019
+data with a TOWT fitted on 2018, v1's episode rules (|z| >= 1 for 3 periods, or |z| >= 3 once) applied to daily sums
+put 25 % of days inside an episode, and flag a rise in 38 % of six-week windows with nothing injected
+(90 windows, 45 buildings). Injected faults are flagged 40 % (one-hour schedule shift) to 97 % (strong heating
+sensitivity) of the time: the weak ones barely rise above that noise. So a case does not start from a detector
+alert but from a request an energy manager would make, and telling a real fault from noise is part of what is
+scored (21 no-fault cases). Tuning the detector is measured separately (criteria R4).
+
+**Host windows are screened on the real data.** The same detector, run on the unmodified data, marks the days
+inside an episode; a fault is injected only where none occurs from two weeks before its start to the data freeze.
+Real unlabelled drifts would otherwise make the ground truth wrong.
+
+**Fault sizes come from each building's own baseline**: its median load by hour of the week, its TOWT occupancy
+and its heating slope. The slope regression includes day-of-week terms: without them, a cold spell that happens to
+fall on weekdays inflates it (a test with weekday-aligned temperatures gave 4.2 for a true 3.0).
+
+**Every case must have a visible effect** (at least 1 % of the window's energy; for weather, a real 10 % rise that
+prompts the question). Closures are not drawn in nursing homes, where residents live.
+
+**Splits by building, stratified by category**: 14 / 9 / 22 buildings for train / dev / test. The two offices land
+in train and dev, so the test split has none. Generation is deterministic (seeds from case ids), and the files are
+checked against SHA-256 fingerprints in `benchmark/cases/MANIFEST.json`: regenerating gives identical bytes.
+
+**C1 (rules) and C2 (LightGBM) move to phase 2.** Both work on the measures the analysis tools compute; writing
+the tools first avoids building those measures twice.
