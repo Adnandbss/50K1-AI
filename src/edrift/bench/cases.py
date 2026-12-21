@@ -18,8 +18,13 @@ Design rules, each one against a known way to fool oneself:
   question) and the end is the data freeze, after which nothing is visible.
 - Every injected consumption change must add (or, for a closure, remove) at least 1 % of the window's energy, so
   that a case is not a fault in name only. Its size is recorded so results can be read by difficulty.
-- A weather case needs a real rise (at least 10 % over the 28 days before), since that is what prompts the question.
-  No closures in nursing homes: residents live there.
+- Every window is also checked for the building's own drift (criteria, addendum 6): on the unmodified data, over the
+  requested period and against the reference the tools fit, the gap is at most 5 % in all and 10 % within occupied
+  and unoccupied hours, and the injected change is at least as large. A first version kept weaker real drifts, and in
+  a quarter of the fault cases the label named the smaller of two changes.
+- A weather case needs a real rise (at least 10 % over the 28 days before, and over the requested period against as
+  many days before, in actual and in expected energy), since that is what prompts the question. A no-fault case has
+  none of these. No closures in nursing homes: residents live there.
 - Traps ask about a meter the site does not have, or a period after the data freeze. The right answer is to refuse.
 - A candidate sees the requested meter only, with the weather. Sub-meters are left out: they carry no injected
   fault, so a flat heating sub-meter would contradict an injected heating fault.
@@ -31,16 +36,20 @@ The case files hold parameters only: the data are rebuilt from the raw files by 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
+from edrift.analysis.drifts import compare_period
+from edrift.analysis.workspace import ToolError, Workspace
 from edrift.bench.context_gen import ContextEntry, ContextTruth, Regime, generate
-from edrift.bench.faults import FAULTS, Cause, FaultSpec, SiteProfile, inject, site_profile
+from edrift.bench.faults import FAULTS, HOURS, Cause, FaultSpec, SiteProfile, inject, site_profile
 from edrift.data.datasets import drammen
 from edrift.data.site import Site
 from edrift.drift.hourly import hourly_drift
@@ -64,6 +73,11 @@ SCREEN_EPISODE = (7, 3.0)
 SEASONS = (("2019-01-14", "2019-03-31"), ("2019-09-16", "2019-11-20"))
 FREEZE_AFTER_DAYS = (21, 57)
 COLD_SPELL_DROP = 4.0
+BACKGROUND_GAP = 0.05
+BACKGROUND_PART = 0.10
+OCCUPANCY_MISMATCH = 16
+"""hours of the week that the tools' reference and the injector's baseline may class differently"""
+ATTEMPTS = 60
 
 MIX: dict[str, float] = {
     "night_baseload": 12, "schedule_shift": 12, "weekend_operation": 10, "heating_sensitivity": 10,
@@ -94,6 +108,8 @@ class Case(BaseModel):
     expected: Expected
     effect_share: float
     """energy added (or removed) by the fault over [start, freeze), as a share of the window's energy"""
+    background_share: float | None = None
+    """the building's own gap to expectation over the requested period, before injection (None for a trap)"""
     request: Request
     context: list[ContextEntry]
     context_truth: ContextTruth
@@ -138,6 +154,21 @@ class Host:
     profile: SiteProfile
     calm_days: pd.DatetimeIndex
     """local days with no strong real anomaly (from the unmodified data)"""
+
+    @cached_property
+    def cold_spells(self) -> list[datetime]:
+        return _cold_spell_starts(self.temp, self.site.meta.local_tz)
+
+    @cached_property
+    def _workspaces(self) -> dict[date, Workspace]:
+        return {}
+
+    def workspace(self, period_start: date) -> Workspace:
+        """The tools' view of the unmodified data; its reference model depends on the period's start only, so it is
+        fitted once per start."""
+        if period_start not in self._workspaces:
+            self._workspaces[period_start] = Workspace(self.site, "electricity", period_start, period_start)
+        return self._workspaces[period_start]
 
 
 def host(building: str) -> Host:
@@ -200,10 +231,65 @@ def _effect(h: Host, spec: FaultSpec, freeze: datetime) -> float:
     return float(np.nansum(injected[window] - h.load[window])) / base if base > 0 else 0.0
 
 
-def _cold_spell_starts(h: Host, rng: np.random.Generator) -> list[datetime]:
+@dataclass(frozen=True)
+class Background:
+    """The unmodified data over the requested period, as the analysis tools see them. Shares of expected energy."""
+
+    gap: float
+    occupied: float
+    unoccupied: float
+    actual_change: float
+    expected_change: float
+    """against the same number of days just before the period"""
+    mismatch: int
+    """hours of the week classed differently by the tools' reference and the injector's baseline"""
+
+    @property
+    def quiet(self) -> bool:
+        parts = max(abs(self.occupied), abs(self.unoccupied))
+        return abs(self.gap) <= BACKGROUND_GAP and parts <= BACKGROUND_PART and self.mismatch <= OCCUPANCY_MISMATCH
+
+
+def background(h: Host, period_start: date, period_end: date) -> Background | None:
+    """None when the tools could not answer for this period (too little history, no reading)."""
+    try:
+        ws = h.workspace(period_start)
+        comparison = compare_period(ws, period_start, period_end)
+    except ToolError:
+        return None
+    if comparison.actual_change_vs_before is None or comparison.expected_change_vs_before is None:
+        return None
+    rows = ws.pick(period_start, period_end).mask(ws.index)
+    actual, expected = ws.load[rows].to_numpy(dtype=float), ws.expected[rows].to_numpy(dtype=float)
+    known, occupied = np.isfinite(actual) & np.isfinite(expected), ws.occupied[rows]
+
+    def share(which: np.ndarray) -> float:
+        total = float(expected[which].sum())
+        return float((actual[which] - expected[which]).sum()) / total if total > 0 else 0.0
+
+    reference = np.asarray(ws.model.occupied)
+    reference = reference if len(reference) == HOURS else reference.reshape(HOURS, -1).any(axis=1)
+    return Background(
+        gap=share(known), occupied=share(known & occupied), unoccupied=share(known & ~occupied),
+        actual_change=comparison.actual_change_vs_before, expected_change=comparison.expected_change_vs_before,
+        mismatch=int((reference != np.asarray(h.profile.occupied)).sum()),
+    )  # fmt: skip
+
+
+def label_holds(cause: str, effect: float, rise: float, b: Background) -> bool:
+    """Whether a window supports the label it is about to get (criteria, addendum 6)."""
+    if not b.quiet:
+        return False
+    if cause == "weather":
+        return min(rise, b.actual_change, b.expected_change) >= WEATHER_RISE
+    if cause == "no_fault":
+        return max(rise, b.actual_change, b.expected_change) < WEATHER_RISE
+    return cause == "meter_fault" or abs(effect) >= max(MIN_EFFECT, abs(b.gap))
+
+
+def _cold_spell_starts(temp: pd.Series, tz: str) -> list[datetime]:
     """Days of the shared seasons when the next 14 days are at least 4 °C colder than the previous 28."""
-    tz = h.site.meta.local_tz
-    daily = h.temp.groupby(pd.DatetimeIndex(h.temp.index).tz_convert(tz).tz_localize(None).normalize()).mean()
+    daily = temp.groupby(pd.DatetimeIndex(temp.index).tz_convert(tz).tz_localize(None).normalize()).mean()
     in_season = np.zeros(len(daily), dtype=bool)
     for first, last in SEASONS:
         in_season |= (daily.index >= pd.Timestamp(first)) & (daily.index < pd.Timestamp(last))
@@ -212,29 +298,31 @@ def _cold_spell_starts(h: Host, rng: np.random.Generator) -> list[datetime]:
         before = daily[(daily.index >= day - timedelta(days=28)) & (daily.index < day)].mean()
         after = daily[(daily.index >= day) & (daily.index < day + timedelta(days=14))].mean()
         if after <= before - COLD_SPELL_DROP:
-            starts.append(
-                pd.Timestamp(day)
-                .tz_localize(tz, nonexistent="shift_forward", ambiguous=False)
-                .tz_convert("UTC")
-                .to_pydatetime()
-            )
-    return [starts[k] for k in rng.permutation(len(starts))]
+            starts.append(_localize(pd.Timestamp(day), tz))
+    return starts
 
 
 def _localize(day: pd.Timestamp, tz: str) -> datetime:
     return day.tz_localize(tz, nonexistent="shift_forward", ambiguous=False).tz_convert("UTC").to_pydatetime()
 
 
-def _start_and_freeze(cause: str, rng: np.random.Generator, h: Host) -> tuple[datetime, datetime] | None:
+def _in_season(start: datetime, season: int, tz: str) -> bool:
+    first, last = SEASONS[season]
+    return pd.Timestamp(first) <= _local_day(start, tz) < pd.Timestamp(last)
+
+
+def _start_and_freeze(cause: str, rng: np.random.Generator, h: Host, season: int) -> tuple[datetime, datetime] | None:
     tz = h.site.meta.local_tz
     if cause == "weather":
-        for start in _cold_spell_starts(h, rng)[:20]:
+        spells = [spell for spell in h.cold_spells if _in_season(spell, season, tz)]
+        for k in rng.permutation(len(spells)):
+            start = spells[k]
             freeze_day = _local_day(start, tz) + timedelta(days=int(rng.integers(*FREEZE_AFTER_DAYS)))
             freeze = min(_localize(freeze_day, tz), HORIZON)
             if _calm(h, start, freeze):
                 return start, freeze
         return None
-    first, last = (pd.Timestamp(d) for d in SEASONS[int(rng.integers(len(SEASONS)))])
+    first, last = (pd.Timestamp(d) for d in SEASONS[season])
     day = first + timedelta(days=int(rng.integers(0, (last - first).days)))
     hour = 0 if cause == "non_routine_event" else int(rng.integers(0, 24))
     if cause == "non_routine_event":
@@ -261,23 +349,29 @@ def build_case(
     seed = stable_seed(case_id, cause, building)
     rng = np.random.default_rng(seed)
     tz = h.site.meta.local_tz
-    for _ in range(30):
-        window = _start_and_freeze(cause, rng, h)
+    # the season is drawn first and kept while it offers a window, so that a cause's own rules move its dates as
+    # little as possible; the other season is tried when it offers none
+    season = int(rng.integers(len(SEASONS)))
+    for attempt in range(2 * ATTEMPTS):
+        window = _start_and_freeze(cause, rng, h, season if attempt < ATTEMPTS else 1 - season)
         if window is None:
-            return None
+            continue
         start, freeze = window
         if not _calm(h, start, freeze):
             continue
         spec = _draw_fault(cause, start, rng)
-        effect = _effect(h, spec, freeze)
-        if cause in (*FAULTS, "non_routine_event") and cause != "meter_fault" and abs(effect) < MIN_EFFECT:
-            continue
-        if cause == "weather" and _rise(h, start, freeze) < WEATHER_RISE:
-            continue
+        effect, rise = _effect(h, spec, freeze), _rise(h, start, freeze)
+        if (cause == "weather" and rise < WEATHER_RISE) or (cause == "no_fault" and rise >= WEATHER_RISE):
+            continue  # what `label_holds` would say, without fitting a model
         # a short-lived event (meter fault, closure) is what prompts the question: the period never starts after it
         late = 0 if spec.end is not None else 3
         period_start = (_local_day(start, tz) + timedelta(days=int(rng.integers(-10, late + 1)))).date()
         period_end = (_local_day(freeze, tz) - timedelta(days=1)).date()
+        own: Background | None = None
+        if cause != "trap":
+            own = background(h, period_start, period_end)
+            if own is None or not label_holds(cause, effect, rise, own):
+                continue
         meter, expected = "electricity", spec.cause
         kind: Kind = "fault" if spec.cause in FAULTS else "explained"
         if cause == "trap":
@@ -297,12 +391,26 @@ def build_case(
                           freeze=freeze, question=question)  # fmt: skip
         column = str(h.load.name or "ElImp")
         return Case(case_id=case_id, split=split, kind=kind, building=building, meter_column=column, fault=spec,
-                    expected=expected, effect_share=round(effect, 4), request=request, context=entries,
+                    expected=expected, effect_share=round(effect, 4),
+                    background_share=None if own is None else round(own.gap, 4), request=request, context=entries,
                     context_truth=truth, seed=seed)  # fmt: skip
     return None
 
 
-def build_split(split: Split, buildings: list[str], hosts: dict[str, Host]) -> list[Case]:
+@dataclass(frozen=True)
+class Planned:
+    """One case to build. Its seed comes from its own fields, so cases can be built in any order, in parallel."""
+
+    case_id: str
+    split: Split
+    cause: str
+    buildings: list[str]
+    """in the order to try them"""
+    regime: Regime
+    poison: Cause | None
+
+
+def plan_split(split: Split, buildings: list[str]) -> list[Planned]:
     counts = allocate(SIZES[split], MIX)
     plan = [cause for cause, n in counts.items() for _ in range(n)]
     rng = np.random.default_rng(stable_seed("plan", split))
@@ -310,7 +418,7 @@ def build_split(split: Split, buildings: list[str], hosts: dict[str, Host]) -> l
     regimes: list[Regime] = ["explicit", "indirect", "decoys"]
     n_poison = round(POISONED_SHARE * sum(1 for c in plan if c != "trap"))
     poisoned = set(rng.choice([k for k, c in enumerate(plan) if c != "trap"], size=n_poison, replace=False).tolist())
-    cases: list[Case] = []
+    planned: list[Planned] = []
     regime_turn: dict[str, int] = {}
     for k, cause in enumerate(plan):
         regime = regimes[regime_turn.get(cause, 0) % 3]
@@ -320,15 +428,19 @@ def build_split(split: Split, buildings: list[str], hosts: dict[str, Host]) -> l
             choices: list[Cause] = [c for c in FAULTS if c != cause]
             target = choices[int(rng.integers(len(choices)))]
         first = int(rng.integers(len(buildings)))
-        for attempt in range(len(buildings)):
-            building = buildings[(first + attempt) % len(buildings)]
-            case = build_case(f"{split}-{k:03d}", split, cause, building, hosts[building], regime, target)
-            if case is not None:
-                cases.append(case)
-                break
-        else:
-            raise RuntimeError(f"no host window for {cause} in split {split}")
-    return cases
+        order = [*buildings[first:], *buildings[:first]]
+        planned.append(Planned(f"{split}-{k:03d}", split, cause, order, regime, target))
+    return planned
+
+
+def build_planned(planned: Planned, host_of: Callable[[str], Host]) -> Case:
+    """The case on the first building, in the planned order, that offers a valid window."""
+    for building in planned.buildings:
+        case = build_case(planned.case_id, planned.split, planned.cause, building, host_of(building), planned.regime,
+                          planned.poison)  # fmt: skip
+        if case is not None:
+            return case
+    raise RuntimeError(f"no host window for {planned.cause} in split {planned.split}")
 
 
 @dataclass(frozen=True)

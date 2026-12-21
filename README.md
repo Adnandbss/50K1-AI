@@ -40,28 +40,32 @@ compare the agent with strong baselines that use no language model, publish what
   and still scored 72 % top-1 on the first version (timestamps, shared sentences and the screening detector gave the
   answer away). After the fixes, everything but the documents' words gives 20 %, about what refusing the traps and
   guessing the commonest cause gives (`tools/audit_bench.py`, `docs/decisions.md`).
+- **The labels were wrong in places, and were fixed before the final test.** The agent's first full dev run led a
+  review to the benchmark itself: in 51 of 194 fault cases the building's own drift was larger than the injected
+  fault, and 23 of 51 "no fault" cases met part of the definition of a weather case. The rules were tightened and
+  every case regenerated (criteria, addendum 6). It made the baselines stronger, so the agent's bar went up.
 - **The baselines to beat, on the 60 dev cases:**
 
   | Candidate | Sees | Top-1 | Top-3 | False causes |
   |---|---|---|---|---|
-  | C1 rules | meter data | 58 % | 82 % | 35 % |
-  | C2 gradient boosting | meter data | 67 % | 93 % | 35 % |
-  | C2T, train-only variant | meter data and documents | 57 % | 80 % | 65 % |
+  | C1 rules | meter data | 67 % | 80 % | 25 % |
+  | C2 gradient boosting | meter data | 77 % | 95 % | 20 % |
+  | C2T, train-only variant | meter data and documents | 65 % | 92 % | 45 % |
 
-  The agent will need at least about 77 % on the test split (C2 plus 10 points; C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
+  The agent will need at least about 87 % on the test split (C2 plus 10 points; C2T or C0 may set it higher). C2T multiplies C2's probabilities by those of a naive Bayes on
   the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
-  the test run it learns from train and dev, where it reads unseen phrasing (47 % top-1 on words alone in the audit),
+  the test run it learns from train and dev, where it reads unseen phrasing (44 % top-1 on words alone in the audit),
   and its test score cannot be previewed on dev.
 - **Twelve analysis tools** (drifts, period comparison, profiles, where the gap sits by hour and day type, base load,
   schedule, weather sensitivity, meter checks, metadata, document search), each tested on a synthetic building with
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 2.5 of 7 done, plus raw-file ingestion from phase 5. Phase 3 in progress: the agent loop,
-its guardrail and the four model candidates are written and tested against a scripted client; they have not yet
-been run against the API, so there is no agent result. Next: tuning on dev, the final run on the test split (4), an
-MCP server and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is
-claimed beyond what is tested.
+**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and is being tuned on dev:
+on the cases as they were before addendum 6, with Claude Sonnet 5.5, it was right on 62 % of 60, below the best
+baseline (67 %). It has not been run on the new cases, and nothing has been run on the test split. Next: dev tuning
+on the new cases, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with practising
+energy managers (7). Nothing here is claimed beyond what is tested.
 
 ## How this was built
 
@@ -83,7 +87,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-200 tests, ruff and pyright (with pandas-stubs) on every push.
+205 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 

@@ -368,5 +368,33 @@ Fable 5.2 review stopped the re-run before any money was spent, for three reason
   cannot see the threshold. Of the five weather cases answered "no fault", two reasoned that a small gap left no
   drift to attribute to weather, and three never considered weather at all.
 
-The weather wording is kept for now (use rose against the weeks before and the expected load explains it), but the
-label question belongs to the benchmark, not the prompt, and is open.
+The weather wording is kept (use rose against the weeks before and the expected load explains it). The label question
+belongs to the benchmark, not the prompt; the next section settles it.
+
+## Fixing the benchmark's labels (criteria addendum 6)
+
+**Why now.** The review of the first tuning round named two label problems. The owner chose to fix them rather than
+list them as limits: R1 would otherwise rest on labels known to be partly wrong. It could still be done honestly, as
+nothing had been run on the test split. The rules were written into the criteria and committed before any case was
+regenerated, from measurements on train and dev only.
+
+**Measured first, and worse than the review's sample.** On the unmodified data, the building's own gap to expectation
+passed 5 % in 37 % of the windows, and it was larger than the injected fault in 51 of 194 fault cases. One train
+building sits 21 % under its reference on its own. Of 51 no-fault cases, 23 rose by 10 % or more; 6 of 36 weather
+cases rose by less than that over the period a candidate sees.
+
+**The old choice was deliberate, and wrong.** Phase 1 loosened the screen on purpose: a first version used the same
+detector a candidate can run, so its silence meant "nothing injected". Loosening it removed that leak and let real
+drifts in, unlabelled. The new screen measures the gap to expectation instead, and applies to every cause alike, so
+passing it says nothing about the cause. The leak audit confirms it: 20 % without the meter data, as before.
+
+**What was considered and left out.** Scoring weather and no fault as one answer would have hidden the overlap
+instead of removing it, and an energy manager does tell them apart. Dropping noisy buildings by name would have been
+a choice made after seeing results; a rule on the window does the same without naming any.
+
+**What it cost.** The cases are easier for whoever reads the meter: C2 goes from 67 to 77 % on dev, so the agent's bar
+goes from about 77 to 87 %. The benchmark also says less about buildings that drift on their own. The agent's earlier
+dev scores no longer compare with anything and have to be measured again.
+
+**Speed.** Each candidate window now needs a reference model. Cases are built in parallel, each from its own seed, and
+the model is fitted once per building and start date: 56 seconds, with the same files as the slower version.

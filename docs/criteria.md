@@ -272,3 +272,19 @@ cause, the documents, the traps, the metrics, the rules R1 to R4, the floors and
 often means a fault. Scores before and after this addendum cannot be compared; every baseline is run again, and the
 agent must beat the new ones. The benchmark also says less about buildings that drift on their own, which real ones
 do: this joins the known limits. The thresholds were not chosen by looking at the agent's score under them.
+
+**The result**, after regeneration (`tools/make_cases.py`; two runs give the same files). Every split keeps its size,
+its causes, its regimes and its poisoned cases (test: 41 / 41 / 68 and 14). New fingerprints: train `2efac53a056d…`,
+dev `1bc469b23904…`, test `e57d7551abdf…`.
+
+- *The leak audit still holds* (`tools/audit_bench.py`, on test): 20 % top-1 from the form of a case without the
+  meter data (was 20 %), 44 % from the documents' words (was 47 %), 51 % from both (was 50 %); 66 % on the 82 cases
+  whose documents explain the cause, 18 % on the others.
+- *The season is a weak cue*, which rule 5 limits but cannot remove, since buildings heat more in autumn than the
+  weeks before: on test, 73 % of weather cases start in autumn against 33 % of no-fault ones (train: 73 and 17 %).
+  The form baseline above has the month and stays at 20 %.
+- *The detector is right more often*: it flags 43 % of the no-fault test cases (was 71 %) and 40 % of the weather
+  ones (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on fewer flagged cases.
+- *The baselines rise*, on the 60 dev cases: C1 67 % top-1 (was 58), C2 77 % (was 67), C2T train-only 65 % (was 57).
+  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev. The test
+  cases use 21 of the split's 22 buildings, one of them never being quiet enough.

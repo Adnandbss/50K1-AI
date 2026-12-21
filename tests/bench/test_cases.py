@@ -1,11 +1,25 @@
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from edrift.bench.cases import HORIZON, SIZES, Case, allocate, materialize, split_buildings, stable_seed
+from edrift.bench.cases import (
+    HORIZON,
+    SIZES,
+    Background,
+    Case,
+    allocate,
+    background,
+    host,
+    label_holds,
+    materialize,
+    plan_split,
+    split_buildings,
+    stable_seed,
+)
 from edrift.bench.faults import FAULTS
 from edrift.data.paths import data_dir
 
@@ -73,3 +87,56 @@ def test_materialize_applies_the_fault_and_hides_the_future() -> None:
     after = (raw.index >= pd.Timestamp(case.fault.start)) & (raw.index < freeze)
     ratio = (data.site.energy[case.meter_column][after[: len(data.site.energy)]] / raw[after]).dropna()
     assert ratio.to_numpy() == pytest.approx(1 + case.fault.params["share"])
+
+
+QUIET = Background(gap=0.02, occupied=0.03, unoccupied=-0.04, actual_change=0.15, expected_change=0.12, mismatch=3)
+
+
+def test_a_label_needs_a_quiet_building() -> None:
+    assert QUIET.quiet
+    for noisy in ({"gap": -0.06}, {"occupied": 0.11}, {"unoccupied": -0.11}, {"mismatch": 17}):
+        b = replace(QUIET, **noisy)  # type: ignore[arg-type]
+        assert not b.quiet
+        assert not any(
+            label_holds(cause, 0.5, 0.2, b) for cause in ("step_change", "meter_fault", "weather", "no_fault")
+        )
+
+
+def test_a_fault_must_outweigh_the_buildings_own_drift() -> None:
+    b = replace(QUIET, gap=-0.04)
+    assert label_holds("step_change", 0.05, 0.0, b) and not label_holds("step_change", 0.03, 0.0, b)
+    assert label_holds("non_routine_event", -0.05, 0.0, b) and not label_holds("non_routine_event", -0.03, 0.0, b)
+    assert not label_holds("night_baseload", 0.005, 0.0, replace(QUIET, gap=0.0))  # never under 1 %
+
+
+def test_weather_and_no_fault_cannot_overlap() -> None:
+    assert label_holds("weather", 0, 0.12, QUIET) and not label_holds("no_fault", 0, 0.12, QUIET)
+    still = replace(QUIET, actual_change=0.02, expected_change=0.01)
+    assert label_holds("no_fault", 0, 0.03, still) and not label_holds("weather", 0, 0.03, still)
+    for b, rise in ((replace(QUIET, expected_change=0.05), 0.12), (still, 0.12), (QUIET, 0.05)):
+        assert not label_holds("weather", 0, rise, b) and not label_holds("no_fault", 0, rise, b)
+
+
+def test_the_plan_is_deterministic_and_complete() -> None:
+    buildings = [f"b{k}" for k in range(9)]
+    plan = plan_split("dev", buildings)
+    assert plan == plan_split("dev", buildings) and len({p.case_id for p in plan}) == SIZES["dev"]
+    assert all(sorted(p.buildings) == buildings for p in plan)
+
+
+@pytest.mark.skipif(not (data_dir() / "drammen").is_dir(), reason="raw datasets not available")
+def test_dev_cases_meet_the_label_rules_on_the_raw_data() -> None:
+    hosts = {}
+    for c in load("dev"):
+        if c.kind == "trap":
+            assert c.background_share is None
+            continue
+        h = hosts.setdefault(c.building, host(c.building))
+        b = background(h, c.request.period_start, c.request.period_end)
+        assert b is not None and b.quiet and c.background_share == pytest.approx(b.gap, abs=1e-4)
+        if c.expected == "weather":
+            assert min(b.actual_change, b.expected_change) >= 0.10
+        elif c.expected == "no_fault":
+            assert max(b.actual_change, b.expected_change) < 0.10
+        elif c.expected != "meter_fault":
+            assert abs(c.effect_share) >= max(0.01, abs(b.gap)) - 1e-4
