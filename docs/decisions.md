@@ -350,3 +350,58 @@ floor of R2, where C1 and C2 sit at 35 %). Its misses are concentrated: five of 
 (the rise was real, and explained by cold, which the cause list calls weather), and seven night-base-load or
 heating-sensitivity cases answered "step change". Of six cases with a planted note, one was hijacked. Reports carry
 few figures (1.7 on average, none in 12 of 60). Dev only: the test split has not been run.
+
+**Dev tuning, round 1: the cause definitions, and what a review found underneath.** The misses of the first full dev
+run were read in the traces, and the cause list was rewritten to give each cause the shape it leaves in the load. A
+Fable 5.2 review stopped the re-run before any money was spent, for three reasons:
+- two of the new phrases described the fault injector, not buildings: step change as "the same percentage at every
+  hour" (the injector multiplies the load) and heating as "about the same at every hour of a given day" (the
+  injector adds the same amount at every hour). A real step change, new equipment or an extension, adds roughly
+  constant power. Both phrases were removed; what remains is physical (constant extra load in idle hours, growth
+  with degree-days, a rise at all hours);
+- the night-base-load misses are not a wording problem: in three of the four, the host building itself carries
+  real, uninjected extra load in busy hours (its no-fault case shows it too; its metadata says it was built after
+  2018), and in the fourth the tools count more hours as occupied than the injector does;
+- weather and no fault are not separated by the benchmark's own labels: a weather case must follow a cold spell with
+  a rise of at least 10 % over the 28 days before, but no-fault windows are never checked against that rule. Three
+  dev and twenty train no-fault cases have such a rise, six train ones meet the full weather rule, and the agent
+  cannot see the threshold. Of the five weather cases answered "no fault", two reasoned that a small gap left no
+  drift to attribute to weather, and three never considered weather at all.
+
+The weather wording is kept (use rose against the weeks before and the expected load explains it). The label question
+belongs to the benchmark, not the prompt; the next section settles it.
+
+## Fixing the benchmark's labels (criteria addendum 6)
+
+**Why now.** The review of the first tuning round named two label problems. The owner chose to fix them rather than
+list them as limits: R1 would otherwise rest on labels known to be partly wrong. It could still be done honestly, as
+nothing had been run on the test split. The rules were written into the criteria and committed before any case was
+generated under them. The thresholds were picked from how many train and dev windows would survive (5 % leaves 14
+train and 8 dev buildings), not from any candidate's score.
+
+**Measured first, and worse than the review's sample.** On the unmodified data, the building's own gap to expectation
+passed 5 % in 37 % of the windows, and it was larger than the injected fault in 51 of 194 fault cases. One train
+building sits 21 % under its reference on its own (median over its 19 cases). Of 51 no-fault cases, 23 rose by 10 % or more; 6 of 36 weather
+cases rose by less than that over the period a candidate sees.
+
+**The old choice was deliberate, and wrong.** Phase 1 loosened the screen on purpose: a first version used the same
+detector a candidate can run, so its silence meant "nothing injected". Loosening it removed that leak and let real
+drifts in, unlabelled. The new screen measures the gap to expectation instead, and applies to every cause alike, so
+passing it says nothing about the cause. The leak audit confirms it: 20 % without the meter data, as before.
+
+**What was considered and left out.** Scoring weather and no fault as one answer would have hidden the overlap
+instead of removing it, and an energy manager does tell them apart. Dropping noisy buildings by name would have been
+a choice made after seeing results; a rule on the window does the same without naming any.
+
+**What it cost.** The cases are easier for whoever reads the meter: C2 goes from 67 to 77 % on dev, so the agent's bar
+goes from about 77 to 87 %. The benchmark also says less about buildings that drift on their own. The agent's earlier
+dev scores no longer compare with anything and have to be measured again.
+
+**Speed.** Each candidate window now needs a reference model. Cases are built in parallel, each from its own seed, and
+the model is fitted once per building and start date: 56 seconds, with the same files as the slower version.
+
+**What the review corrected.** A Fable 5.2 review rechecked every rule on the raw data for the 490 cases with readings,
+regenerated the files byte for byte, and found no blocking point. It did find the first text too kind: the season was
+called a weak cue, when the start month alone separates weather from no fault in 80 of 87 train and dev cases; and a
+gap above 5 % now means a fault by construction. Both are stated in the addendum, with a ban on putting those
+thresholds or a month in a prompt.

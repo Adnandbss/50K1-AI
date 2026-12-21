@@ -7,6 +7,7 @@ Usage: uv run python tools/make_features.py   (needs the raw data, see EDRIFT_DA
 from __future__ import annotations
 
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
@@ -19,16 +20,29 @@ CASES = ROOT / "benchmark" / "cases"
 OUT = ROOT / "runs" / "features.csv"
 
 
+WORKERS = 6
+
+
+def rows_of(batch: list[Case]) -> list[dict[str, object]]:
+    """The measures of one building's cases."""
+    h = host(batch[0].building)
+    return [{"case_id": c.case_id, "split": c.split, "building": c.building, **features(materialize(c, h))}
+            for c in batch]  # fmt: skip
+
+
 def main() -> None:
-    rows, hosts, started = [], {}, time.time()
+    started, order = time.time(), []
+    batches: dict[str, list[Case]] = {}
     for split in ("train", "dev", "test"):
         for line in (CASES / f"{split}.jsonl").read_text().splitlines():
             case = Case.model_validate_json(line)
-            h = hosts.setdefault(case.building, host(case.building))
-            rows.append({"case_id": case.case_id, "split": split, "building": case.building,
-                         **features(materialize(case, h))})  # fmt: skip
+            order.append(case.case_id)
+            batches.setdefault(case.building, []).append(case)
+    with ProcessPoolExecutor(WORKERS) as pool:
+        largest_first = sorted(batches.values(), key=len, reverse=True)
+        rows = {r["case_id"]: r for part in pool.map(rows_of, largest_first) for r in part}
     OUT.parent.mkdir(exist_ok=True)
-    pd.DataFrame(rows).to_csv(OUT, index=False)
+    pd.DataFrame([rows[case_id] for case_id in order]).to_csv(OUT, index=False)
     print(f"{len(rows)} cases in {time.time() - started:.0f} s -> {OUT.relative_to(ROOT)}")
 
 

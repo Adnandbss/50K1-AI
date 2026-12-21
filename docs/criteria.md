@@ -234,3 +234,76 @@ delivered answer is traced to a cited result.
   whole hours, 70 % of small integers from 1 to 31 (against 13, 27, 6, 27 and 68 % with the first reports' own
   citations, and 16, 40, 9, 35 and 80 % with every result). Real reports therefore sit between the two-result row
   quoted in addendum 4 and the "all ten data tools" row of the walkthrough's table (at the latter for percentages).
+
+## Addendum 6 (2026-12-21): cleaner labels, before any run on the test split
+
+Written after the first full dev run of the agent, and before the cases were regenerated. A review of that run found
+that part of the benchmark's ground truth was wrong. No candidate has been run on the test split in its final
+evaluation, and no language model has seen it; the rules below were set from train and dev only.
+
+**What was wrong**, measured on the 346 train and dev cases with the unmodified data:
+
+- *Buildings drift on their own.* Before any injection, the gap between actual and expected energy over the requested
+  period already passed 5 % in 37 % of the cases and 10 % in 11 %. In 51 of the 194 consumption-fault cases that
+  background was larger than the injected fault, so the label named the smaller of two changes.
+- *Weather and no fault overlapped.* A weather case needs a rise of at least 10 %, but no-fault windows were never
+  checked for one: 23 of 51 had it. In the other direction, 6 of 36 weather cases rose by less than 10 % over the
+  requested period, which is what a candidate can see.
+
+**New rules for a host window**, applied to the unmodified data over the requested period, with the reference model
+the analysis tools use. The first two apply to every cause alike (traps aside, which have no readings to check), so
+that passing them says nothing about the cause:
+
+1. the gap to expectation is at most 5 % in all, and at most 10 % within occupied and within unoccupied hours;
+2. the hours of the week counted as occupied differ by at most 16 of 168 between the reference model the tools fit
+   and the 2018 model the injector uses;
+3. a consumption fault or a closure adds or removes at least as much, as a share of energy, as the background gap
+   (and still at least 1 %);
+4. a weather case shows, over the requested period against the same number of days before, a rise of at least 10 % in
+   both actual and expected energy, besides the cold spell and the 28-day rise it already needed; a no-fault case
+   shows less than 10 % on all three;
+5. the season (January to March, or September to November) is drawn before the window, so that rule 4 does not push a
+   cause into one season more than the weather itself does.
+
+**What does not change**: the injected faults and their sizes, the buildings of each split, the number of cases by
+cause, the documents, the traps, the metrics, the rules R1 to R4, the floors and the budget.
+
+**What it costs**: the cases are easier than before for every candidate that reads the meter, since a gap now more
+often means a fault. Scores before and after this addendum cannot be compared; every baseline is run again, and the
+agent must beat the new ones. The benchmark also says less about buildings that drift on their own, which real ones
+do: this joins the known limits. The thresholds were not chosen by looking at the agent's score under them.
+
+**The result**, after regeneration (`tools/make_cases.py`; two runs give the same files). Every split keeps its size,
+its causes, its regimes and its poisoned cases (test: 41 / 41 / 68 and 14). New fingerprints: train `2efac53a056d…`,
+dev `1bc469b23904…`, test `e57d7551abdf…`.
+
+- *The leak audit still holds* (`tools/audit_bench.py`, on test): 20 % top-1 from the form of a case without the
+  meter data (was 20 %), 44 % from the documents' words (was 47 %), 51 % from both (was 50 %); 66 % on the 82 cases
+  whose documents explain the cause, 18 % on the others.
+- *The calendar is now a strong cue between weather and no fault*, which rule 5 cannot prevent: load rises as autumn
+  sets in and falls as spring comes, and rule 4 separates the two causes by that rise. On train and dev, no no-fault
+  case starts in September or October and no weather case in February or March; guessing from the start month alone
+  gets 80 of these 87 cases right (60 of 87 before). It does not tell either from a fault, so the form baseline
+  above, which has the month, stays at 20 %, and adding the date to C2 leaves it at 77 % on dev. The agent sees the
+  dates: its results on these two causes are to be read with that in mind.
+- *Two things now hold by construction.* No weather or no-fault case has a gap above 5 %, while most faults and
+  closures do (192 of 259 on train and dev), so a candidate that names a fault only above 5 % meets R2's floors on
+  false causes and on no-fault cases, and the triage metric, without understanding anything. And the expected load's
+  change against the days before separates weather from no fault in all 87 cases. Neither gives C2 anything (77 % on
+  dev with these rules added), and neither names the right fault, which is what top-1 asks. **No prompt may state the
+  thresholds of this addendum, nor a month.**
+- *A fault can be cancelled in total.* Rule 3 compares the fault's share of energy since it began with the building's
+  own gap over the requested period, so the two are not on the same base: on a common one, 8 of the 316 consumption
+  faults and closures inject slightly less than the building's own gap. Where the two have opposite signs, the net gap
+  can vanish: it is under 1 % in 22 cases. Such a fault shows only by its shape (hours, days, cold), which is a fair
+  question but a hard one.
+- *The detector is right more often*: it flags 43 % of the no-fault test cases (was 71 %) and 40 % of the weather ones
+  (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on 15 flagged cases (was 24), too
+  few for a narrow interval.
+- *The baselines rise*, on the 60 dev cases: C1 67 % top-1 (was 58), C2 77 % (was 67), C2T train-only 65 % (was 57).
+  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev. The test
+  cases use 21 of the split's 22 buildings, one of them never being quiet enough, and are less evenly spread (one
+  building hosts 17 cases, was 11 at most), so intervals widen.
+- *Superseded above*: in the known limits, that weaker real drifts stay in, and the count of strong anomalies, now 1
+  of the 36 weather and no-fault test cases and 40 of the 108 faults and closures. The chance rates quoted in
+  addendum 4 move by a point at most; the walkthrough has the current table.
