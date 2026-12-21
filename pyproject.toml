@@ -1,0 +1,50 @@
+[project]
+name = "edrift"
+version = "0.1.0"
+description = "Energy drift detection on metered sites, and an agent that investigates their causes"
+readme = "README.md"
+authors = [
+    { name = "Adnandbss", email = "220202918+Adnandbss@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "pandas>=3",
+    "pandera>=0.37.1",
+    "pydantic>=2",
+    "python-calamine>=0.11.0",
+    "ruptures>=1.1.10",
+    "scipy>=1.18.1",
+    "statsmodels>=0.15.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pandas-stubs>=3.1.2.261202",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "NPY", "PD"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # ambiguous unicode: °C, ±, × are intended
+]
+
+[tool.pyright]
+include = ["src", "tests", "tools"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
