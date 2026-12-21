@@ -40,6 +40,7 @@ def main() -> None:
             m_fit = fit_metrics(fit_load.to_numpy(), fitted, model.n_params)
             m_new = fit_metrics(test_load.to_numpy(), unseen, 0)
             rows.append({
+                "series": f"{building}/{column}", "clipped": int((fitted == 0).sum()), "nmbe_fit": m_fit.nmbe,
                 "meter": kind, "cv_fit": m_fit.cv_rmse, "r2_fit": m_fit.r2, "cv_unseen": m_new.cv_rmse,
                 "nmbe_unseen": m_new.nmbe, "g14_20": m_fit.meets(G14_20), "g14_25": m_fit.meets(G14_25),
                 "lbnl": m_fit.meets(LBNL_OPTION_C),
@@ -50,6 +51,12 @@ def main() -> None:
     print(f"fit year (2018):    median CV(RMSE) {t.cv_fit.median():.1%}, median R² {t.r2_fit.median():.2f}")
     print(f"  meets G14 regression baseline, CV <= 20 %: {t.g14_20.sum()}/{n}; CV <= 25 %: {t.g14_25.sum()}/{n}")
     print(f"  meets LBNL Option C guidance (R² > 0.7, CV < 25 %, NMBE < 0.5 %): {t.lbnl.sum()}/{n}")
+    bias_only = t[(t.cv_fit <= G14_25.cv_rmse_max) & ~t.g14_25]
+    print(
+        f"  fail G14 at 25 % on bias alone: {len(bias_only)}, of which clipped at zero: {(bias_only.clipped > 0).sum()}"
+    )
+    for row in bias_only.itertuples():
+        print(f"    {row.series}: NMBE {row.nmbe_fit:+.3%}, {row.clipped} predictions clipped at 0")
     q = t.cv_unseen.quantile([0.25, 0.5, 0.75])
     print(f"unseen year (2019): CV(RMSE) quartiles {q[0.25]:.1%} / {q[0.5]:.1%} / {q[0.75]:.1%}")
     print(f"  median |NMBE| {t.nmbe_unseen.abs().median():.1%}")

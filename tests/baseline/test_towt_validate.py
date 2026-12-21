@@ -82,3 +82,15 @@ def test_fit_metrics_against_named_criteria() -> None:
     assert "Guideline 14-2002" in exact.verdict(G14_REGRESSION["under 12 months"])
     with pytest.raises(ValueError, match="not positive"):
         fit_metrics(-actual, -actual, 0)
+
+
+def test_towt_refuses_mismatched_or_irregular_steps_and_missing_temperature() -> None:
+    load, temp, _ = synthetic_building()
+    model = fit_towt(load, TZ, temp)
+    quarter = pd.date_range(load.index[0], periods=100, freq="15min", tz="UTC")
+    with pytest.raises(ValueError, match="regular"):
+        model.predict(quarter, np.full(100, 5.0))
+    with pytest.raises(ValueError, match="regular"):
+        fit_towt(load.drop(load.index[1]), TZ, temp.drop(temp.index[1]))
+    with pytest.raises(ValueError, match="temperature is entirely missing"):
+        fit_towt(load, TZ, temp * np.nan)

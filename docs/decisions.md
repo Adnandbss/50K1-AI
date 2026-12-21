@@ -2,7 +2,7 @@
 
 Short entries, newest last. Each says what was decided, why, and what it costs.
 
-## Phase 0: foundations (2026-12-20)
+## Phase 0: foundations (2026-12-20 and 21)
 
 **Python 3.12.** `ruptures` (change-point detection, planned for later) was reported to support Python 3.13 at most,
 with no release since September 2025 (not re-checked). It is not a dependency yet: nothing is declared before it is
@@ -54,7 +54,7 @@ NMBE ≤ ±10 % hourly". The review flagged it, and the Guideline 14-2002 text c
 5.2.10). LBNL's 2019 draft guidance suggests R² > 0.7, CV(RMSE) < 25 %, NMBE < 0.5 %. `validate.py` now carries each
 set under its own name and source. On the 2018 fit, 21/51 series meet LBNL's set and 16/51 meet Guideline 14 at
 25 %; six more miss Guideline 14 on bias alone (0.01 % to 0.15 %), all of them series where predictions were
-clipped at zero, as RMV2.0 does. The 2014 edition of Guideline 14 was not checked.
+clipped at zero, as RMV2.0 does (`tools/measure_towt.py` lists them). The 2014 edition of Guideline 14 was not checked.
 
 **Type checking.** pyright in standard mode, with `pandas-stubs`: without the stubs, pandas' own annotations
 produced over a hundred false errors (116 then, 120 at review); with them, 3 real ones, fixed. Strict mode is not

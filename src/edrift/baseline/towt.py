@@ -24,6 +24,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from edrift.data.site import check_index
+
 KNOTS_C = tuple((f - 32) * 5 / 9 for f in (40, 55, 65, 80, 90))
 OCCUPANCY_HINGES_C = ((50 - 32) * 5 / 9, (65 - 32) * 5 / 9)
 OCCUPIED_SHARE = 0.65
@@ -96,6 +98,8 @@ class TowtModel:
 
     def predict(self, index: pd.DatetimeIndex, temp: np.ndarray | None = None) -> np.ndarray:
         """index: UTC, like the fitting data. NaN where temperature is missing or the interval was never seen."""
+        if len(index) > 1:
+            check_index(index, self.interval)  # a 15-minute index on an hourly model would be silently 4x off
         slot = interval_of_week(index.tz_convert(self.local_tz), self.interval)
         out = np.full(len(index), np.nan)
         if self.knots is not None:
@@ -130,13 +134,18 @@ def fit_towt(load: pd.Series, local_tz: str, temp: pd.Series | None = None) -> T
     """load (and temp) on a regular UTC DatetimeIndex; local_tz sets the interval of the week."""
     index = load.index
     assert isinstance(index, pd.DatetimeIndex)
-    interval = pd.Timedelta(index[1] - index[0]) if len(index) > 1 else pd.Timedelta(hours=1)
+    if len(index) < 2:
+        raise ValueError("TOWT needs a regular index of at least two readings")
+    interval = pd.Timedelta(np.median(np.asarray(index[1:] - index[:-1])))
+    check_index(index, interval)  # pass every interval, NaN rows included, not only the rows with readings
     step_minutes = int(interval / pd.Timedelta(minutes=1))
     if step_minutes <= 0 or MINUTES_PER_WEEK % step_minutes:
         raise ValueError(f"interval {interval} does not divide a week")
     n_slots = MINUTES_PER_WEEK // step_minutes
     y = load.to_numpy(dtype=float)
     t = temp.to_numpy(dtype=float) if temp is not None else np.zeros(len(y))
+    if temp is not None and np.isnan(t).all():
+        raise ValueError("temperature is entirely missing; fit without it (temp=None) for a time-of-week model")
     known = ~np.isnan(y) & ~np.isnan(t)
     if known.sum() < 2 * n_slots:
         raise ValueError(f"TOWT needs at least two weeks of readings, got {int(known.sum())}")
