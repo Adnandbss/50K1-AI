@@ -2,13 +2,14 @@
 
 Needs a local checkout of the v1 repository (EDRIFT_V1_DIR, default ../revue-energetique) with its lab outputs
 (labo/resultats/hebdo_*.csv, from labo/scripts/convertir.py) and its assembled script (assemble.js), plus Node.
-Writes data/parity/v1_golden.json, which stays out of git with the rest of data/.
+Writes tests/fixtures/v1_golden.json.gz (gzip without timestamp, so an unchanged result gives identical bytes).
 
 Usage: uv run python tools/parity/make_golden.py
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import subprocess
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 V1 = Path(os.environ.get("EDRIFT_V1_DIR", ROOT.parent / "revue-energetique")).resolve()
 LAB = V1 / "labo" / "resultats"
-OUT = ROOT / "data" / "parity" / "v1_golden.json"
+OUT = ROOT / "tests" / "fixtures" / "v1_golden.json.gz"
 SCRIPT = (Path(__file__).parent / "v1_golden.js").read_text(encoding="utf-8")
 
 
@@ -52,9 +53,8 @@ def main() -> None:
         results = list(pool.map(lambda b: run(b, Path(tmp)), buildings))
     series = [s for rows in results for s in rows]
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(
-        json.dumps({"source": "v1 dashboard code via outillage/banc.js", "series": series}), encoding="utf-8"
-    )
+    payload = json.dumps({"source": "v1 dashboard code via outillage/banc.js", "series": series}).encode("utf-8")
+    OUT.write_bytes(gzip.compress(payload, compresslevel=9, mtime=0))
     print(f"{len(series)} series from {len(buildings)} buildings -> {OUT.relative_to(ROOT)}")
 
 

@@ -16,5 +16,5 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
-      # parity and real-data tests are skipped here: raw datasets and the v1 golden file are not in the repository
+      # parity with v1 runs here from tests/fixtures; tests that need the raw hourly datasets are skipped
       - run: uv run pytest
