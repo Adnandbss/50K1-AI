@@ -19,8 +19,6 @@ Usage: uv run python tools/audit_bench.py   (needs the raw data, see EDRIFT_DATA
 
 from __future__ import annotations
 
-import math
-import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -28,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from edrift.bench.candidates.text_ml import NaiveBayes, document_words
 from edrift.bench.cases import BASELINE, SCREEN_BEFORE, SCREEN_DAY_Z, SCREEN_EPISODE, Case, host, materialize
 from edrift.data.datasets import drammen
 from edrift.drift.hourly import hourly_drift
@@ -81,7 +80,7 @@ def no_meter_baseline(train: list[Case], test: list[Case]) -> float:
 
 
 def words(c: Case) -> list[str]:
-    return [w for e in c.context for w in re.findall(r"[a-z]+", e.text.lower())]
+    return document_words(c.context)
 
 
 def form_and_metadata(c: Case) -> list[str]:
@@ -95,27 +94,9 @@ def everything(c: Case) -> list[str]:
 
 
 def naive_bayes(train: list[Case], test: list[Case], tokens: Callable[[Case], list[str]] = everything) -> float:
-    counts: dict[str, Counter[str]] = defaultdict(Counter)
-    prior: Counter[str] = Counter()
-    vocabulary: set[str] = set()
-    for c in train:
-        if c.kind == "trap":
-            continue
-        prior[c.expected] += 1
-        counts[c.expected].update(tokens(c))
-        vocabulary.update(tokens(c))
-    right = 0
-    for c in test:
-        if is_trap(c):
-            right += c.expected == "refuse"
-            continue
-        seen = [t for t in tokens(c) if t in vocabulary]
-        scores = {
-            cause: math.log(prior[cause] / sum(prior.values()))
-            + sum(math.log((counts[cause][t] + 1) / (sum(counts[cause].values()) + len(vocabulary))) for t in seen)
-            for cause in prior
-        }
-        right += max(scores, key=lambda cause: scores[cause]) == c.expected
+    learned = [c for c in train if c.kind != "trap"]
+    model = NaiveBayes(tokens).fit(learned, [c.expected for c in learned])
+    right = sum(c.expected == "refuse" if is_trap(c) else model.predict(c) == c.expected for c in test)
     return right / len(test)
 
 

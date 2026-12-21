@@ -144,3 +144,41 @@ enforces it. No candidate had run on any split.
   install. In a building-wise cross-validation on train, it scores like the alternatives tried (other gradient
   boosting settings, random forests, extra trees); it is not a weakened baseline.
 - The rules R1 to R4, the floors and the budget are unchanged.
+
+## Addendum 3 (2026-12-21): a combined baseline, and what is reported besides the rules
+
+Written after an independent review of the project, before any language model was called on any split.
+
+- **C2T joins the candidates**: a non-LLM baseline that reads the meter data *and* the documents
+  (`edrift.bench.candidates.text_ml` as of commit `9b9e661`: words matched by `[a-z]+`, traps left out of the text
+  model, the refusal probability left to C2). Pre-registered for the test run:
+  - its probabilities are C2's (the same trees, trained on train) multiplied by those of a multinomial naive Bayes on
+    the documents' words: p(cause) ~ p_C2(cause) x p_NB(cause), a weight of 1 fixed by rule, not tuned;
+  - the naive Bayes is fitted on train **and dev**. Each split has its own phrasing; fitted on train alone it is at
+    chance on dev (14 % top-1), while fitted on two phrasing sets it reads unseen test documents (47 % top-1 in the
+    leak audit). Its dev score cannot be measured in this configuration;
+  - the train-only variant is reported alongside, without deciding anything.
+- **R1 now reads**: the agent is useful if C5 (Opus 5.5) beats **each of C2, C0 and C2T** by 10 points of top-1 or
+  more on the 150 test cases, with the lower bound of each paired interval above 0. The rest of R1, and R2 to R4,
+  are unchanged.
+- **Calibration**: the Brier score, the expected calibration error and a reliability diagram are reported; the
+  isotonic recalibration fitted on dev is dropped (60 cases are too few to fit it without noise).
+- **Gemini** becomes optional, run only if time allows; it never decided anything.
+- **Reported, without deciding anything**:
+  - a taxonomy of the agent's failures, drawn from its traces;
+  - the agreement between an LLM judge of explanation quality and the project owner's own scores, on 40 reports
+    (Cohen's kappa);
+  - **alert triage**: among the 21 no-fault and 15 weather test cases, those where the daily detector flags the
+    requested period (`tools/audit_bench.py`); the triage rate is the share of them where the candidate's first cause
+    is not a fault (no fault, weather or an event; an exact match is not required);
+  - top-1, cost and latency for each model and effort setting tried.
+- **Budget**: the 100 USD cap is unchanged; its split becomes:
+
+  | Run | Cases | Share |
+  |---|---|---|
+  | Cost probe and tuning on dev (Haiku 5.5, Sonnet 5.5) | 60, several passes | 15 USD |
+  | C5 Opus 5.5 on test | 150 | 40 USD |
+  | C0, C3 and C4 Opus 5.5 on test | 150 each | 22 USD |
+  | C5 Sonnet 5.5 and Haiku 5.5 on test; pass^3 on 50 | 150 + 100 each | 12 USD |
+  | LLM judge | 40 reports | 3 USD |
+  | Reserve (a private real case, an MCP demo) | | 8 USD |

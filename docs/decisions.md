@@ -178,3 +178,25 @@ of missing data, with only `days_compared: 0` as a hint (found by review on real
 tool now raises a `ToolError` on a period where the meter has no reading. Results also flag a period that overlaps
 the reference period (where the model was fitted, so the gap looks smaller), and give the gap's occupied and
 unoccupied parts in kWh next to the shares, which can exceed 1 when the two parts have opposite signs.
+
+## Phase 2.5: an outside read, and a stronger baseline (2026-12-21)
+
+**An outside read changed the plan.** An agent asked to judge the project from four kinds of readers (a recruiter,
+an AI engineer, a product manager, a forward-deployed engineer) found the evaluation rigor rare but saw no agent, no
+demo and no result yet, and a remaining plan heavy on web interface. The plan was revised (kept outside the
+repository): a combined baseline, a failure taxonomy, an LLM judge measured against the author, raw-file ingestion
+and an MCP server moved up; the four-screen web app, live streaming and isotonic recalibration cut. The repository
+was renamed 50K1 AI: "ISOFLOW" collided with a well-known open-source diagram tool.
+
+**C2T, the combined baseline, took two attempts and a review.**
+- A stack (trees on the tool measures plus out-of-fold naive Bayes text probabilities) scored 42 % top-1 on dev,
+  against 67 % for C2: within train the text model recognises the split's shared sentence frames and looks reliable
+  (69 % out of fold by building, measured in review); on dev, with new frames, it is at chance (14 %). The trees
+  learned to trust a signal that vanishes on a new split.
+- A first fusion, p_C2 x p_NB^w with w chosen on dev (0.25), was rejected in review: the text model it fused was at
+  chance on dev, so the weight had been tuned against noise and C2T was C2 in effect. Yet the same naive Bayes,
+  fitted on train and dev (two phrasing sets), reads the test documents (47 % top-1 in the audit).
+- Pre-registered in criteria addendum 3: C2T = C2's trees x a naive Bayes fitted on train and dev, weight 1 fixed by
+  rule; the train-only variant is reported alongside. Other classical text models were tried in review on dev
+  (TF-IDF words or characters with logistic regression, character naive Bayes): none beat C2 when trained on train
+  only, which confirms the limit is the phrasing shift, not the model.

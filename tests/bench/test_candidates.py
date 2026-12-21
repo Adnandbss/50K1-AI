@@ -49,3 +49,39 @@ def test_gradient_boosting_learns_and_ranks() -> None:
     predicted = ["refuse" if a.status == "refuse" else a.top for a in answers]
     assert np.mean([p == y for p, y in zip(predicted, labels, strict=True)]) > 0.95
     assert all(len(a.hypotheses) <= 3 for a in answers)
+
+
+def test_naive_bayes_reads_words_and_fusion_at_weight_zero_is_c2() -> None:
+    from datetime import datetime
+
+    from edrift.analysis.context import Document
+    from edrift.bench.candidates import text_ml
+
+    when = datetime.fromisoformat("2019-03-04T00:00:00+00:00")
+
+    def docs(text: str) -> list[Document]:
+        return [Document(date=when, source="work_order", text=text)]
+
+    texts = ["set point raised in the north wing"] * 10 + ["plant now runs saturdays and sundays"] * 10
+    labels = ["heating_sensitivity"] * 10 + ["weekend_operation"] * 10
+    nb = text_ml.NaiveBayes(text_ml.document_words).fit([docs(t) for t in texts], labels)
+    probe = docs("the set point was raised again")
+    assert nb.predict(probe) == "heating_sensitivity" and nb.probabilities(probe)["heating_sensitivity"] > 0.9
+
+    def measures(k: int) -> dict[str, object]:
+        heating = labels[k] == "heating_sensitivity"
+        return {
+            "case_id": f"c{k}",
+            **QUIET,
+            "gap_share": 0.1 if heating else 0.05,
+            "share_working": 0.8 if heating else 0.2,
+        }
+
+    rows = pd.DataFrame([measures(k) for k in range(20)])
+    trees = ml.train(rows, pd.Series(labels))
+    documents = {f"c{k}": docs(t) for k, t in enumerate(texts)}
+    plain = text_ml.train(trees, list(documents.values()), labels, weight=0.0)
+    fused = text_ml.train(trees, list(documents.values()), labels)
+    assert fused.weight == 1.0  # fixed by rule (criteria, addendum 3)
+    assert [a.top for a in text_ml.answers(plain, rows, documents)] == [a.top for a in ml.answers(trees, rows)]
+    assert all(len(a.hypotheses) <= 3 for a in text_ml.answers(fused, rows, documents))
