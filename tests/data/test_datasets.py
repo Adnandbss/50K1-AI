@@ -100,3 +100,17 @@ def test_real_drammen_and_steel_load() -> None:
     plant = steel.load()
     assert len(plant.energy) == 35040
     assert plant.meter("electricity").notna().all()
+
+
+@requires_raw
+def test_weekly_keeps_clock_change_weeks_in_local_time() -> None:
+    from edrift.data.aggregate import weekly
+
+    site = drammen.load("6396")
+    local, fixed = weekly(site), weekly(site, tz="Etc/GMT-1")
+    assert len(local) == len(fixed)
+    spring, autumn = pd.Timestamp("2018-03-19"), pd.Timestamp("2018-10-22")  # 167 h and 169 h weeks in Oslo
+    hourly = site.meter("electricity").tz_convert("Europe/Oslo").tz_localize(None)
+    for week in (spring, autumn):
+        readings = hourly[(hourly.index >= week) & (hourly.index < week + pd.Timedelta(days=7))]
+        assert local.loc[week, "ElImp"] == pytest.approx(readings.mean() * len(readings))

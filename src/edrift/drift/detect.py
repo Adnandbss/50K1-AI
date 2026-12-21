@@ -18,8 +18,6 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
-SIGNAL = 2.0
-"""|z| counted as out of the tunnel"""
 CONTINUE = 1.0
 STRONG = 3.0
 MIN_LENGTH = 3

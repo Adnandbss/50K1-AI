@@ -80,10 +80,9 @@ class BaselineModel:
     def cv_rmse(self) -> float | None:
         return self.fit.rmse / abs(self.fit.mean) if self.fit.mean else None
 
-    def predict(self, factors: dict[str, np.ndarray]) -> np.ndarray:
-        """Reference at each row; NaN where a chosen factor is missing."""
+    def predict(self, factors: dict[str, np.ndarray], n: int) -> np.ndarray:
+        """Reference for n rows; NaN where a chosen factor is missing. Works without factors (flat reference)."""
         if not self.coefficients:
-            n = len(next(iter(factors.values()))) if factors else 0
             return np.full(n, self.intercept)
         x = np.column_stack([factors[c.factor] for c in self.coefficients])
         return self.intercept + x @ np.array([c.value for c in self.coefficients])
@@ -152,7 +151,9 @@ def _calibrate(y: np.ndarray, dates: pd.DatetimeIndex, factors: dict[str, np.nda
 
     final = rows[np.all([~np.isnan(c.data[rows]) for c in chosen], axis=0)] if chosen else rows
     fit = fit_ols(y[final], np.column_stack([c.data[final] for c in chosen]) if chosen else np.empty((len(final), 0)))
-    if fit is None:  # cannot happen after the search's collinearity checks; v1 falls back to the mean
+    # cannot happen after the search's collinearity checks; v1 would keep the chosen factors with undefined
+    # coefficients, the port falls back to the mean and drops them
+    if fit is None:
         chosen = []
         fit = fit_ols(yc, np.empty((n, 0)))
         assert fit is not None
@@ -192,6 +193,8 @@ def fit_baseline(series: str, y: np.ndarray, dates: pd.DatetimeIndex, factors: d
     """y: consumption per row (NaN or 0 = no reading). dates: row dates. factors: name -> values (NaN = missing)."""
     y = np.asarray(y, dtype=float)
     base = ~np.isnan(y) & (y != 0)
+    if not base.any():
+        raise ValueError(f"{series}: no usable reading (all missing or zero), no baseline can be fitted")
     ok = base
     cal = _calibrate(y, dates, factors, base)
     residual = np.where(base & ~np.isnan(cal.reference), np.abs(y - cal.reference), np.nan)
@@ -299,6 +302,6 @@ def interpolate_gaps(values: np.ndarray) -> np.ndarray:
 def reference_curve(model: BaselineModel, y: np.ndarray, factors: dict[str, np.ndarray]) -> np.ndarray:
     """The reference shown next to each reading: factor gaps interpolated, NaN where there is no reading (v1's page)."""
     filled = {name: interpolate_gaps(values) for name, values in factors.items()}
-    reference = model.predict(filled)
     y = np.asarray(y, dtype=float)
+    reference = model.predict(filled, len(y))
     return np.where(np.isnan(y) | (y == 0), np.nan, reference)

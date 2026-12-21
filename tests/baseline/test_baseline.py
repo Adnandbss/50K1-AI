@@ -86,3 +86,12 @@ def test_no_factor_beats_the_mean_gives_a_flat_reference() -> None:
 def test_interpolate_gaps_matches_v1_rule() -> None:
     v = np.array([np.nan, 1.0, np.nan, np.nan, 4.0, np.nan])
     assert interpolate_gaps(v).tolist() == [1.0, 1.0, 2.0, 3.0, 4.0, 4.0]
+
+
+def test_empty_series_is_refused_and_a_model_without_factors_still_gives_a_reference() -> None:
+    with pytest.raises(ValueError, match="no usable reading"):
+        fit_baseline("new meter", np.zeros(len(WEEKS)), WEEKS, {})
+    y = 500 + RNG.normal(0, 20, len(WEEKS))
+    model = fit_baseline("plant", y, WEEKS, {})
+    reference = reference_curve(model, y, {})
+    assert reference.shape == y.shape and reference == pytest.approx(np.full(len(y), y.mean()))

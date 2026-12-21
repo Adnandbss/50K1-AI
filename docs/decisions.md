@@ -4,8 +4,9 @@ Short entries, newest last. Each says what was decided, why, and what it costs.
 
 ## Phase 0: foundations (2026-12-20)
 
-**Python 3.12.** `ruptures` (change-point detection, used later) supports Python 3.13 at most and has had no release
-since September 2025. 3.12 leaves room; a hand-written binary segmentation is the fallback if it stalls.
+**Python 3.12.** `ruptures` (change-point detection, planned for later) was reported to support Python 3.13 at most,
+with no release since September 2025 (not re-checked). It is not a dependency yet: nothing is declared before it is
+used.
 
 **v1 is the reference, run as is.** Parity is checked against values produced by v1's own dashboard code
 (`tools/parity/v1_golden.js`, run by v1's headless bench), not against a re-reading of it. Result: identical factor
@@ -23,22 +24,38 @@ CC BY 4.0, so committing the weekly aggregates with attribution would let CI che
   so the port does not trim; the parity test aligns on the window instead.
 
 **Stuck meter = 24 hours, not 6.** Drammen meters are rounded to 1 kWh, so a quiet night repeats the same value for
-6 to 11 hours on most buildings: 4,744 such runs over the 51 series, against 26 runs of 24 hours or more. A whole
-day without change, occupied hours included, is the useful signal.
+6 to 11 hours: 4,744 such runs on 46 of the 51 series, 447 runs of 12 to 23 hours, 26 of 24 hours or more
+(`tools/count_flat_runs.py`). A whole day without change, occupied hours included, is the useful signal.
 
 **Steel plant timestamps.** The UCI file stamps the reading that ends at midnight with the day it closes
 ("01/01/2018 00:00" follows "01/01/2018 23:45"). The loader moves those rows to the next day, and fails loudly if
 duplicates remain.
 
 **Time zones.** Drammen files use a fixed +01:00 offset. Weekly parity aggregates in that offset, as v1 did.
-Schedule features (TOWT's hour of the week) use Europe/Oslo, because buildings run on the local clock.
+By default, weeks and TOWT's intervals of the week use Europe/Oslo, because buildings run on the local clock; a week
+then lasts 167 or 169 hours when clocks change, and its energy is scaled to its real length (a first version scaled
+every week to 168 hours and dropped the spring week every year; the review caught it).
 
-**TOWT as the hourly baseline.** The weekly regression cannot see nights, weekends or schedules; the agent's
-faults live there. TOWT (time of week + piecewise temperature, occupied and unoccupied modes) is the standard M&V
-model at hourly step. Measured on 51 series: median hourly CV(RMSE) 28.8 % on an unseen year, and 23/51 series meet
-ASHRAE Guideline 14 on that year. Heat series hold up worse than electricity (38.0 % against 27.7 % median). The
-3P/4P change-point model stays out: in v1's lab it degraded 27 of 51 series.
+**TOWT as the hourly baseline, following RMV2.0.** The weekly regression cannot see nights, weekends or
+schedules; the agent's faults live there. TOWT is LBNL's model for interval data. The port follows LBNL's RMV2.0 code
+(`R/towt_baseline.R`, read on 2026-12-21): fixed knots at 40/55/65/80/90 °F trimmed when fewer than 20 readings lie
+beyond them, occupancy by the 65 % positive-residual rule against a 50/65 °F hinge regression, one regression per
+mode, no prediction for an interval of the week never seen, negative predictions set to 0. Two differences, stated
+in the module: no time weighting (RMV2.0 averages fits weighted around moving centre dates), and not the original
+paper's form (Mathieu et al. 2011: equal intervals over the site's range, a single unoccupied slope, manual
+occupancy). Measured with `tools/measure_towt.py` on 51 series fitted on 2018: median CV(RMSE) 25.9 % on 2018 and
+28.8 % on 2019 (unseen); heat holds up worse than electricity on the unseen year (37.0 % against 27.1 % median). The
+3P/4P change-point model stays out: in v1's lab it degraded 27 of 51 series, at weekly step (v1 `labo/RAPPORT.md`).
+
+**Which acceptance criteria, and where they come from.** A first version applied "Guideline 14: CV(RMSE) ≤ 30 %,
+NMBE ≤ ±10 % hourly". The review flagged it, and the Guideline 14-2002 text confirms: those are the criteria for
+*calibrated simulation* (Table 5-2, note 2). For a whole-building regression baseline, Guideline 14 asks CV(RMSE)
+≤ 20 / 25 / 30 % depending on the reporting period (clause 5.3.2.1) and a net determination bias ≤ 0.005 % (clause
+5.2.10). LBNL's 2019 draft guidance suggests R² > 0.7, CV(RMSE) < 25 %, NMBE < 0.5 %. `validate.py` now carries each
+set under its own name and source. On the 2018 fit, 21/51 series meet LBNL's set and 16/51 meet Guideline 14 at
+25 %; six more miss Guideline 14 on bias alone (0.01 % to 0.15 %), all of them series where predictions were
+clipped at zero, as RMV2.0 does. The 2014 edition of Guideline 14 was not checked.
 
 **Type checking.** pyright in standard mode, with `pandas-stubs`: without the stubs, pandas' own annotations
-produced 116 false errors; with them, 3 real ones, fixed. Strict mode is not used: numpy and pandas generics make
-it mostly noise at this stage.
+produced over a hundred false errors (116 then, 120 at review); with them, 3 real ones, fixed. Strict mode is not
+used: numpy and pandas generics make it mostly noise at this stage.

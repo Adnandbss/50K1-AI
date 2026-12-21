@@ -20,7 +20,8 @@ IssueKind = Literal["gap", "stuck", "zero_run", "negative", "spike"]
 class QualityRules(BaseModel):
     min_gap: pd.Timedelta = Field(default=pd.Timedelta(hours=1), description="shortest missing span reported")
     # 24 h, not 6: Drammen meters are rounded to 1 kWh, so a flat night load repeats the same value for
-    # 6-11 h on most buildings (4,744 such runs over the 51 series). A whole day, occupied hours included, is not normal.
+    # 6-11 h on most buildings (4,744 such runs over the 51 series, tools/count_flat_runs.py).
+    # A whole day, occupied hours included, is not normal.
     min_stuck: pd.Timedelta = Field(default=pd.Timedelta(hours=24), description="identical non-zero values")
     min_zero_run: pd.Timedelta = Field(default=pd.Timedelta(hours=6), description="consecutive zeros")
     spike_factor: float = Field(default=5.0, description="a spike exceeds this multiple of the series' 99th percentile")

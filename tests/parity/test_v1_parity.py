@@ -91,6 +91,7 @@ def test_coefficients_and_fit_statistics(ported: list[Any]) -> None:
             close(c.value, b) and close(c.t, t) for c, b, t in zip(model.coefficients, g["b"], g["t"], strict=True)
         )
         assert close(model.r2, g["r2"]) and close(model.fit.q2 if model.coefficients else None, g["q2"])
+        assert close(model.fit.r2_adj if model.coefficients else None, g["r2a"])
         assert (
             close(model.cv_rmse, g["cvrmse"])
             and close(model.cv_error, g["hors"])

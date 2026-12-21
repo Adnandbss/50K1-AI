@@ -15,17 +15,20 @@ and tested. The benchmark, the agent and the interface come next. Nothing below 
 | `edrift.data` | Loads the Drammen buildings and the steel plant into one canonical, validated shape (UTC, kWh); weekly aggregation | tests on synthetic files; real data when present |
 | `edrift.data.quality` | Reports gaps, stuck meters, zero runs, negative values and spikes, without correcting them | tests on synthetic signals |
 | `edrift.baseline.model` | Weekly regression baseline: exhaustive factor search validated on unseen months, outlier refit, robust error | parity with v1 |
-| `edrift.baseline.towt` | Hourly time-of-week and temperature model (LBNL), occupied and unoccupied modes | tests on a synthetic building |
-| `edrift.baseline.validate` | CV(RMSE) and NMBE against ASHRAE Guideline 14 thresholds | tests |
+| `edrift.baseline.towt` | Time-of-week and temperature model, following LBNL's RMV2.0 (occupied and unoccupied modes); time of week only when there is no weather | tests on synthetic buildings |
+| `edrift.baseline.validate` | CV(RMSE), NMBE, R² against named, sourced criteria (ASHRAE Guideline 14, LBNL guidance) | tests |
 | `edrift.drift.detect` | z-scores against the baseline, drift episodes, reading errors set aside | parity with v1; synthetic tests |
 
 **Parity with v1.** The previous version of this project (a single-file HTML dashboard) is the reference: its own
 code is run on the 51 weekly Drammen series and the Python port must reproduce it. It does: same factors, same
 coefficients and errors to 1e-9, and the same 461 drift episodes.
 
-**Hourly baseline, measured.** TOWT fitted on 2018 and checked on 2019, 51 hourly series: median CV(RMSE) 26.7 %
-on the fitted year, 28.8 % on the unseen year; Guideline 14 (CV(RMSE) ≤ 30 %, |NMBE| ≤ 10 %) is met by 31/51
-series on the fitted year and 23/51 on the unseen year. Reproduce with `uv run python tools/measure_towt.py`.
+**Hourly baseline, measured.** TOWT fitted on 2018, 51 hourly series. On the fitted year: median CV(RMSE) 25.9 %,
+median R² 0.87; 21/51 series meet LBNL's suggested criteria (R² > 0.7, CV(RMSE) < 25 %, NMBE < 0.5 %) and 16/51
+meet ASHRAE Guideline 14's regression-baseline criteria at CV(RMSE) ≤ 25 %. On 2019, which the model has not
+seen: CV(RMSE) quartiles 22.4 % / 28.8 % / 34.9 %, median |NMBE| 5.3 %. Hourly whole-building data are hard to
+fit; these numbers say how far an hourly reference can be trusted, not that it is good enough. Reproduce with
+`uv run python tools/measure_towt.py`.
 
 ## Run it
 
@@ -41,6 +44,10 @@ Raw data are not in the repository. Download them, then point `EDRIFT_DATA_DIR` 
 - UCI Steel Industry Energy Consumption, 15-minute 2018: [UCI dataset 851](https://archive.ics.uci.edu/dataset/851), CC BY 4.0
 
 The parity golden file is produced from a local checkout of v1: `uv run python tools/parity/make_golden.py`.
+
+On macOS, if `uv run` says `No module named 'edrift'`, the editable install's `.pth` file got the hidden flag
+(Python 3.12 skips hidden `.pth` files): `chflags nohidden .venv/lib/python3.12/site-packages/*.pth`.
+Tests are not affected.
 
 ## Layout
 

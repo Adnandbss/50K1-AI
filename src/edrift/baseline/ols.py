@@ -67,7 +67,8 @@ def fit_ols(y: np.ndarray, x: np.ndarray) -> OlsFit | None:
     return OlsFit(
         intercept=float(result.params[0]),
         coefs=np.asarray(result.params[1:], dtype=float),
-        t_values=np.asarray(result.tvalues[1:], dtype=float) if dof > 0 else np.zeros(k),
+        # v1 sets t to 0 when the fit is exact (s² = 0); statsmodels would give inf or NaN
+        t_values=np.asarray(result.tvalues[1:], dtype=float) if dof > 0 and result.ssr > 0 else np.zeros(k),
         n=n,
         p=k + 1,
         mean=mean,
