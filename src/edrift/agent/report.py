@@ -95,7 +95,7 @@ REPORT_SCHEMA: dict[str, Any] = {
         },
         "rejected": {
             "type": "array",
-            "description": "causes considered and ruled out",
+            "description": "causes considered and ruled out (a cause is a hypothesis or ruled out, never both)",
             "items": {
                 "type": "object",
                 "properties": {
@@ -423,12 +423,40 @@ def _paths(node: object, path: str = "") -> Iterator[tuple[str, object]]:
         yield path, node
 
 
+def _is_error(result: object) -> bool:
+    return isinstance(result, Mapping) and set(result) == {"error"}
+
+
+def _holders(cited: Cited, refs: Iterable[str], results: Mapping[str, object], most: int = 3) -> list[str]:
+    """Where an untraced number can be found among results the report does not cite, as ref.field = value, so the
+    model can tell whether it is the figure it meant or a chance match."""
+    found = []
+    for ref in refs:
+        for path, value in _paths(results[ref]):
+            if isinstance(value, bool) or value is None:
+                continue
+            if isinstance(value, int | float):
+                ok = math.isfinite(value) and traced(
+                    cited, [Known(abs(float(value)), relative(path), hour_field(path))]
+                )
+            elif isinstance(value, str):
+                ok = traced(cited, corpus([value]))
+                value = value if len(value) <= 40 else value[:37] + "..."
+            else:
+                continue
+            if ok:
+                found.append(f"{ref}.{path} = {value}")
+                if len(found) >= most:
+                    return found
+    return found
+
+
 def _evidence_problem(e: Evidence, results: Mapping[str, object], status: str) -> str | None:
     """What is wrong with one piece of evidence, with a hint the model can act on; None when it holds."""
     if e.ref not in results:
         return f"no result with ref {e.ref!r}"
     result = results[e.ref]
-    if isinstance(result, Mapping) and set(result) == {"error"} and status != "refuse":
+    if _is_error(result) and status != "refuse":
         return f"{e.ref} is an error message, not evidence for a cause"
     path = e.field.removeprefix("result.")
     try:
@@ -440,8 +468,8 @@ def _evidence_problem(e: Evidence, results: Mapping[str, object], status: str) -
         if not inside:
             kind = "list" if isinstance(actual, list) else "object"
             return (
-                f"{e.ref}.{e.field} is an empty {kind}: there is no value to cite. Say it in words (no episode was "
-                "raised) or cite another single field of the result"
+                f"{e.ref}.{e.field} is an empty {kind}: there is no value to cite. Say it in words (for example, no "
+                "episode was raised) or cite another single field of the result"
             )
         return f"{e.ref}.{e.field} is not a single value; cite one value inside it, such as {', '.join(inside)}"
     if not _same(e.value, actual):
@@ -487,13 +515,16 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
     known = corpus([results[r] for r in sorted(refs)] if refs else list(results.values()), request)
     untraced: dict[str, list[str]] = {}
     cited = 0
-    elsewhere = {ref: corpus([results[ref]], request) for ref in results if ref not in refs}
+    citable = [
+        ref for ref in results
+        if ref not in refs and not (_is_error(results[ref]) and report.status != "refuse")
+    ]  # fmt: skip
     for where, text in report.texts():
         for c in numbers_in(text, set(results)):
             cited += 1
             if not traced(c, known):
-                holders = [ref for ref, known_there in elsewhere.items() if traced(c, known_there)][:2]
-                hint = f" (in {' and '.join(holders)}, not cited)" if holders else " (in no result: computed?)"
+                holders = _holders(c, citable, results)
+                hint = f" ({' or '.join(holders)}, not cited)" if holders else " (in no result: computed?)"
                 untraced.setdefault(where, []).append(c.text + hint)
     if untraced:
         scope = "the results this report cites as evidence" if refs else "any result"

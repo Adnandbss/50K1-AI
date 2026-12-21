@@ -587,7 +587,7 @@ def test_a_ruled_out_cause_carries_its_own_evidence() -> None:
     reason = "Base load is 90.3 kWh per hour, as expected."
     body["rejected"] = [{"cause": "step_change", "reason": reason, "evidence": []}]
     problems = check(body, REAL, TZ).problems
-    assert any("ruled out step_change: 90.3 (in r2, not cited)" in p for p in problems)  # where it sits, where it is
+    assert any("ruled out step_change: 90.3 (r2.base_kwh_per_hour = 90.3, not cited)" in p for p in problems)
     body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90.3"}]
     assert check(body, REAL, TZ).problems == []  # cited by the ruled-out cause: traced
     body["rejected"][0]["evidence"] = [{"ref": "r2", "field": "base_kwh_per_hour", "value": "90"}]
@@ -619,3 +619,10 @@ def test_evidence_problems_say_how_to_fix_them() -> None:
     assert any(
         "r5.episodes is an empty list: there is no value to cite" in p for p in check(body, results, TZ).problems
     )
+
+
+def test_the_hint_never_points_to_an_error() -> None:
+    results = {**REAL, "r9": {"error": "only 73 days of history before the period"}}
+    body = report(summary="The gap was 4 % over 73 days.")
+    body["hypotheses"][0]["evidence"] = CITE_R1
+    assert any("73 (in no result: computed?)" in p for p in check(body, results, TZ).problems)

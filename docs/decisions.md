@@ -309,9 +309,9 @@ and weekend ratios in a ruled-out reason, schedule hours (17:00, 06:00, 16:00, w
 `start_hour` of an uncited schedule result). Two reports cited a whole list as one value, both times an empty
 `episodes` list (the model meant "no episode was raised"). Two numbers were computed by the model in a hypothesis's
 reasoning: a difference (98 kWh/day) and a complement (88 %). And one second report quoted a document from the
-right result but the wrong entry, which cost that case its answer. Changes (criteria addendum 5): ruled-out causes
-carry their own evidence; the repair message names where each untraced number sits and which uncited result holds
-it (or that none does, a computed number), says when a cited list is empty, lists the values inside a non-empty
+right result but the wrong entry, and still had four uncited figures: that case lost its answer. Changes (criteria addendum 5): ruled-out causes
+carry their own evidence; the repair message names where each untraced number sits and the field of an uncited
+result that holds it, with its value (or that none does, a computed number), says when a cited list is empty, lists the values inside a non-empty
 one, and points to where a quoted text actually is; the prompt says that every number, in every part of the report,
 must come from a cited result, and that differences and complements are not allowed. A Fable 5.2 review replayed
 the four rejected first reports: the schema change alone fixes one; the other three depend on the model following

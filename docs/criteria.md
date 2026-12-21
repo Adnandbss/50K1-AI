@@ -232,5 +232,5 @@ delivered answer is traced to a cited result.
 - The cost: more results cited means more invented numbers pass by chance. On the five probe traces, with evidence
   on ruled-out causes: 14 % of whole percentages, 33 % of round-ten percentages, 7 % of integers up to 500, 29 % of
   whole hours, 70 % of small integers from 1 to 31 (against 13, 27, 6, 27 and 68 % with the first reports' own
-  citations, and 16, 40, 9, 35 and 80 % with every result). Real reports therefore sit nearer the "all ten data
-  tools" row of the walkthrough's table than the two-result row quoted in addendum 4.
+  citations, and 16, 40, 9, 35 and 80 % with every result). Real reports therefore sit between the two-result row
+  quoted in addendum 4 and the "all ten data tools" row of the walkthrough's table (at the latter for percentages).
