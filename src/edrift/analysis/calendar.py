@@ -46,7 +46,7 @@ def holiday_calendar(country: str | None) -> Callable[[int], frozenset[date]] | 
     return norwegian_holidays if country == "NO" else None
 
 
-def day_types(local: pd.DatetimeIndex, country: str | None = "NO") -> np.ndarray:
+def day_types(local: pd.DatetimeIndex, country: str | None) -> np.ndarray:
     """Day type of each timestamp (already in local time)."""
     days = local.normalize()
     calendar = holiday_calendar(country)

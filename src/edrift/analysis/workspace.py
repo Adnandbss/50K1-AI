@@ -100,8 +100,16 @@ class Workspace:
         return Window(max(first, self.index[0]), min(last, self.data_end), label)
 
     def pick(self, start: date | None, end: date | None) -> Window:
-        """The investigated period, unless both bounds are given."""
-        return self.window(start, end, "period") if start and end else self.period
+        """The investigated period, unless both bounds are given. Raises if the meter has no reading in it."""
+        window = self.window(start, end, "period") if start and end else self.period
+        if not self.load[window.mask(self.index)].notna().any():
+            raise ToolError(f"no reading from this meter from {self.describe(window)}: nothing to analyse")
+        return window
+
+    def overlaps_reference(self, window: Window) -> bool:
+        """True when the window shares days with the reference period, where the model was fitted: a gap there is
+        smaller than it would be on unseen data."""
+        return bool(window.start < self.reference.end and window.end > self.reference.start)
 
     @cached_property
     def reference(self) -> Window:

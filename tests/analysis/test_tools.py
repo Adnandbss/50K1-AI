@@ -40,7 +40,7 @@ def weather() -> np.ndarray:
 
 TEMP = pd.Series(weather(), index=INDEX)
 HDD = np.maximum(0, 15 - TEMP.to_numpy())
-WORKING = day_types(LOCAL) == "working_day"
+WORKING = day_types(LOCAL, "NO") == "working_day"
 OCC = OCCUPIED[hour_of_week(INDEX, TZ)] & WORKING
 BASE = pd.Series(
     np.where(OCC, 100 + 3 * HDD, 30 + 1 * HDD) + np.random.default_rng(2).normal(0, 2, len(INDEX)), index=INDEX
@@ -66,7 +66,7 @@ CLEAN = workspace(BASE)
 def test_calendar() -> None:
     assert easter_sunday(2019) == date(2019, 4, 21) and easter_sunday(2018) == date(2018, 4, 1)
     assert date(2019, 5, 17) in norwegian_holidays(2019) and date(2019, 4, 19) in norwegian_holidays(2019)
-    kinds = day_types(pd.DatetimeIndex(["2019-04-19 10:00", "2019-04-20 10:00", "2019-04-23 10:00"]))
+    kinds = day_types(pd.DatetimeIndex(["2019-04-19 10:00", "2019-04-20 10:00", "2019-04-23 10:00"]), "NO")
     assert list(kinds) == ["sunday_holiday", "saturday", "working_day"]
 
 
@@ -198,3 +198,21 @@ def test_ratios_are_withheld_when_their_denominator_means_nothing() -> None:
     assert gaps.share_in_occupied_hours is None and gaps.share_on_working_days is None
     unheated = workspace(pd.Series(np.where(OCC, 100.0, 30.0), index=INDEX))  # load does not move with cold
     assert weather_sensitivity(unheated).slope_share is None
+
+
+def test_a_period_without_readings_is_refused_not_reported_as_zero() -> None:
+    gap = (pd.Timestamp("2019-03-01", tz="UTC") <= INDEX) & (pd.Timestamp("2019-03-15", tz="UTC") > INDEX)
+    ws = workspace(BASE.where(~gap))
+    for tool in (compare_period, gap_by_hour, load_profile, night_baseload, weekday_weekend, weather_sensitivity):
+        with pytest.raises(ToolError, match="no reading"):
+            tool(ws, date(2019, 3, 2), date(2019, 3, 13))
+    assert compare_period(ws).days_compared > 30  # the rest of the period still works
+
+
+def test_a_period_inside_the_reference_is_flagged() -> None:
+    assert not compare_period(CLEAN).overlaps_reference
+    assert compare_period(CLEAN, date(2018, 6, 1), date(2018, 6, 30)).overlaps_reference
+    split = gap_by_hour(CLEAN)
+    assert split.gap_kwh_occupied is not None and split.gap_kwh_unoccupied is not None
+    assert split.total_gap_kwh == pytest.approx(split.gap_kwh_occupied + split.gap_kwh_unoccupied, abs=0.2)
+    assert set(day_types(pd.DatetimeIndex(["2019-05-17 10:00"]), None)) == {"working_day"}  # no country, no holiday

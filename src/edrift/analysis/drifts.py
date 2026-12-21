@@ -64,6 +64,10 @@ class PeriodComparison(BaseModel):
     days_above: int = Field(description="days with z >= 2")
     days_below: int = Field(description="days with z <= -2")
     mean_temp_c: float | None
+    overlaps_reference: bool = Field(
+        description="the period shares days with the reference period the model was fitted on: its gap is smaller "
+        "than on unseen data"
+    )
     before: str = Field(description="the same number of days just before the period")
     actual_change_vs_before: float | None = Field(description="relative change of actual energy against `before`")
     expected_change_vs_before: float | None = Field(
@@ -103,6 +107,7 @@ def compare_period(ws: Workspace, start: date | None = None, end: date | None = 
         days_above=int((z >= 2).sum()),
         days_below=int((z <= -2).sum()),
         mean_temp_c=rounded(ws.temp[rows].mean(), 1),
+        overlaps_reference=ws.overlaps_reference(window),
         before=ws.describe(before) if rows_before.any() else "no data",
         actual_change_vs_before=change(now_mean_a, before_mean_a),
         expected_change_vs_before=change(now_mean_e, before_mean_e),

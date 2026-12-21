@@ -163,7 +163,8 @@ were not tuned further on dev: a baseline fitted to 60 cases would flatter the c
   the frozen cases do not move. School holidays and Christmas Eve are still not modelled: a stated limit.
 - Shares exploded when their denominator was near zero (91.67, that is 9,167 % of the gap in occupied hours, on a
   3 kWh gap). Shares of the gap are now withheld when the gap is under 1 % of the expected energy, the heating-slope
-  shares when the reference slope is not clearly positive, and spike counts ignore hours expected near zero.
+  shares when the reference slope is not clearly positive, and spike counts compare hours expected near zero
+  with a floor of 1 % of the mean expected load.
 - The steel plant, with no weather, crashed every tool: the model now drops temperature terms when there is no
   weather. Holidays follow the site's country, and only Norway's are known: no Norwegian holiday on a Korean site.
 - The reference period ended an hour off when a clock change fell inside its last week; it is now computed on
@@ -171,3 +172,9 @@ were not tuned further on dev: a baseline fitted to 60 cases would flatter the c
 Addendum 2 to the criteria completes addendum 1 (train and dev changed too) and states what C2 is. The phase 1 audit
 paragraph above was edited in place when addendum 1 changed its figures (from 52 % and 19 % to 50 % and 20 %);
 addendum 1 keeps the record.
+
+**A period with no readings is refused.** Before the last fix, `compare_period` reported 0 kWh used over 14 days
+of missing data, with only `days_compared: 0` as a hint (found by review on real data with a simulated outage). Every
+tool now raises a `ToolError` on a period where the meter has no reading. Results also flag a period that overlaps
+the reference period (where the model was fitted, so the gap looks smaller), and give the gap's occupied and
+unoccupied parts in kWh next to the shares, which can exceed 1 when the two parts have opposite signs.

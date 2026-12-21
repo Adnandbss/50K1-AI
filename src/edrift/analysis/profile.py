@@ -69,8 +69,12 @@ class GapByHour(BaseModel):
     total_gap_kwh: float | None
     share_in_occupied_hours: float | None = Field(
         description="share of the gap falling in hours the reference model counts as occupied; None when the gap "
-        "is under 1 % of the expected energy, too small to split"
+        "is under 1 % of the expected energy, too small to split. Can exceed 1 (or be negative) when occupied and "
+        "unoccupied hours move in opposite directions: read it with the two parts in kWh"
     )
+    gap_kwh_occupied: float | None
+    gap_kwh_unoccupied: float | None
+    overlaps_reference: bool = Field(description="the period shares days with the reference period")
     share_on_working_days: float | None
     occupied_hours_per_week: int = Field(description="hours of the week the reference model counts as occupied")
     gap_per_hour_occupied: float | None = Field(description="mean gap in kWh per occupied hour")
@@ -106,6 +110,9 @@ def gap_by_hour(ws: Workspace, start: date | None = None, end: date | None = Non
     return GapByHour(
         period=ws.describe(window),
         total_gap_kwh=rounded(total, 1),
+        gap_kwh_occupied=rounded(float(gap[rows & occupied].sum()), 1),
+        gap_kwh_unoccupied=rounded(float(gap[rows & ~occupied].sum()), 1),
+        overlaps_reference=ws.overlaps_reference(window),
         share_in_occupied_hours=share(occupied),
         share_on_working_days=share(working),
         occupied_hours_per_week=int(ws.model.occupied.reshape(168, -1).any(1).sum()),
@@ -128,7 +135,8 @@ class WeekdayWeekend(BaseModel):
     period: str
     by_day_type: list[DayTypeEnergy]
     weekend_to_working_ratio: float | None = Field(
-        description="Saturday and Sunday energy per day over working days, period"
+        description="energy per day on Saturdays, Sundays and public holidays over working days, in the period "
+        "(a week with holidays raises it without any weekend operation)"
     )
     reference_weekend_to_working_ratio: float | None
 
