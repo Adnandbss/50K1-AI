@@ -8,9 +8,9 @@ rejected and counts as an abstention):
 - evidence copies the value exactly, and never cites an error message as evidence for a cause;
 - every number written in the report's text is found in the results the report cites as evidence (or in the
   energy manager's question), as written, rounded or without its sign; a percentage only as a share, a change or a
-  ratio times 100; a time only as a time-of-day field. Not counted: ISO dates (the model is told to write dates so;
-  a date in words counts its numbers, which pass as parts of a date in the cited results), refs of results that
-  exist and a few stated constants;
+  ratio times 100; a time only as a time-of-day field. Not counted: full ISO dates (the model is told to write dates
+  so; a time after one is still read, and a date in words counts its numbers, which pass as parts of a date in the
+  cited results), refs of results that exist and a few stated constants;
 - a diagnosis ranks one to five distinct causes, most likely first, with confidences between 0 and 1 that add up to
   at most 1, and the first one cites evidence; dates parse and end does not come before start; a refusal says why.
 
@@ -241,7 +241,7 @@ def _parse(token: str) -> list[tuple[float, float]]:
 
 
 def numbers_in(text: str, refs: Collection[str] = ()) -> list[Cited]:
-    """The figures in a text. Left out: ISO dates, refs of results that exist, and a few constants (units, ISO
+    """The figures in a text. Left out: full ISO dates (a time after one is read), refs of results that exist, and a few constants (units, ISO
     50001, round-the-clock, the 15 °C degree-day base, quarters). Times count as hours (07:30 as 7.5, 5:15 pm as
     17.25). Every other run of digits counts, glued to letters or not, a date in words included."""
     out: list[Cited] = []
@@ -429,8 +429,9 @@ def check(raw: Mapping[str, object], results: Mapping[str, object], tz: str, req
         problems.append(
             f"these numbers are not in {where}: " + ", ".join(dict.fromkeys(untraced)) + ". Write numbers only as a "
             "result gives them (rounded, without sign, or a share as a percentage), cite the result they come from as "
-            "evidence, or leave them out. Write dates as YYYY-MM-DD: a date in words counts its numbers, and a time "
-            "of day must be one a result gives (start_hour, largest[0].hour)."
+            "evidence, or leave them out. Write dates as YYYY-MM-DD (a time after it as HH:MM, without seconds): a "
+            "date in words counts its numbers, and a time of day must be one a result gives (start_hour, "
+            "largest[0].hour)."
         )
     for k, h in enumerate(report.hypotheses):
         for e in h.evidence:

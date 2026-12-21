@@ -79,7 +79,9 @@ def main() -> None:
     price_of(args.model)  # refuse an unpriced model before anything else
     cfg = AgentConfig(model=args.model, effort=args.effort, max_tokens=args.max_tokens, max_turns=args.max_turns)
     cases = load(args.split)
-    if args.case_ids:
+    if args.case_ids is not None:
+        if not args.case_ids:
+            sys.exit("--case-ids needs at least one case id")
         unknown = set(args.case_ids) - {c.case_id for c in cases}
         if unknown:
             sys.exit(f"no such case in the {args.split} split: {', '.join(sorted(unknown))}")
@@ -173,7 +175,12 @@ def main() -> None:
     s = summary(score_all(done, answers))
     print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
     if stopped or failed:
-        print(f"{failed} case(s) failed (errors.jsonl)" + ("; the run stopped early" if stopped else ""))
+        print(
+            "; ".join(
+                ([f"{failed} case(s) failed (errors.jsonl)"] if failed else [])
+                + (["the run stopped early"] if stopped else [])
+            )
+        )
         sys.exit(1)
 
 

@@ -124,7 +124,10 @@ What the guardrail cannot catch: a number written in words, or with a scale word
 "45k", "4.5e3" are read by their digits), a fraction (1/3 is read as 1 and 3), or a true number used to argue a wrong
 point. A few tokens match almost anything ("0", "0 MWh"), "100 %" is read within 5 points, and a year of the
 investigation's dates passes as a number ("2019 kWh"). Hours and percentages written other ways ("7 a.m.", "7
-o'clock", "12 points", "12 pct") are read as plain numbers, the weakest form (small integers, below). It also rejects
+o'clock", "12 points", "12 pct") are read as plain numbers, the weakest form (small integers, below). An hour written
+"3 am" is read within half an hour, so it matches any cited time in that window (an invented one passes about 40 %
+of the time with two results and the documents cited). An ISO time with seconds or an offset ("20:09:00",
+"T20:09+01:00") is rejected for its tail; the repair message says to drop it. It also rejects
 some true sentences: a space as thousands separator ("1 482"), a complement or a difference the model computed (78.5 %
 for 1 - 0.215), a clock time read off an hourly profile rather than an hour field, a confidence repeated in the text
 (the prompt says not to).
