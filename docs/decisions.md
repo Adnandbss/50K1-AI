@@ -86,8 +86,12 @@ shares one calendar (heating seasons) and one period length (21 to 56 days); and
 drawn at random. Audit after the fixes (`tools/audit_bench.py`, test split): the detector flags the requested
 period on 71 % of no-fault and 60 % of weather cases (like real noise), against 67 % to 100 % of faults; 2.1 % of
 relevant entries and 2.0 % of the others fall on the hour; 0 of 82 relevant test sentences appear in train or dev;
-the same no-meter baseline scores 19 %, about what refusing the traps and guessing the commonest cause gives. A
-residual cue stays: no weather case starts in February or March, where no cold spell met the rules in 2019 (4 °C
+the same no-meter lookup scores 19 %, about what refusing the traps and guessing the commonest cause gives. A
+stronger no-meter baseline, a naive Bayes on the documents' words and the case's form, reaches 52 %; split up, the
+form alone gives 19 % and the words 47 % (70 % on the 82 cases whose documents explain the cause, 19 % on the rest).
+The words are content, meant to be read: the documents-only candidate C0 was added to measure exactly that, and the
+agent must beat it (criteria R1). Closure entries now come from several sources (they were all calendar entries,
+which alone picked out 8 of 12 closures in the review's audit). A residual cue stays: no weather case starts in February or March, where no cold spell met the rules in 2019 (4 °C
 colder than the previous four weeks, a 10 % rise, no strong anomaly).
 
 **Candidates see the requested meter only.** Sub-meters carry no injected fault: a flat electric-heating sub-meter

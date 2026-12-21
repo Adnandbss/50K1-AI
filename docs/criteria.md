@@ -97,12 +97,20 @@ Gemini runs on its own budget (free tier), outside this cap.
 
 - Faults are injected; only their effect on the meter is realistic, not their cause. Logs are templates.
 - Public buildings in one Norwegian town, mostly electrically heated; offices are absent from the test split.
-- The weather and no-fault cases are chosen where the real data show no drift; real unlabelled drifts elsewhere
-  are not in the benchmark.
+- Host windows are screened for strong real anomalies only (a day at |z| >= 4, or an episode of 7 days or more
+  reaching |z| >= 3); weaker real drifts stay in, unlabelled. As a consequence, a strong anomaly in the period
+  always comes from something injected: it is found in 0 of the 36 weather and no-fault test cases, and in 36 of
+  the 108 faults and closures (`tools/audit_bench.py`). A candidate can use that; it cannot tell which cause.
 - 150 cases: an interval on a rate is at least ±8 points, wider with 22 building clusters; differences smaller
   than the interval will not be claimed.
 - No weather case starts in February or March (no cold spell met the rules there in 2019): a weak cue.
 - The answers of the test split are public in this repository. Candidates cannot read it, but a model trained later
   on public code may have seen them.
-- A "no meter" baseline that reads everything else (documents, request, dates) scores 19 % top-1
-  (`tools/audit_bench.py`): the floor any useful candidate must clear by far.
+- What can be scored without the meter data (`tools/audit_bench.py`, naive Bayes learned on train and dev): 19 %
+  top-1 from the form of the case (dates, entry sources and count, period length and month, building type), which
+  is what refusing the traps and guessing the commonest cause gives; 47 % from the words of the documents, of which
+  70 % on the 82 cases whose documents explain the cause and 19 % on the others. The documents are meant to be
+  read: C0 measures how far reading alone goes, and R1 asks the agent to beat it.
+- Within one split, decoy sentences come from a closed list of 10, so comparing many cases of a split would single
+  out the relevant entry. A candidate handles one case at a time and cannot do this; prompts must not be built by
+  looking across test cases.

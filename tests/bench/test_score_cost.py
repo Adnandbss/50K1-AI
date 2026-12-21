@@ -4,6 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from edrift.bench import cost as cost_module
 from edrift.bench.answer import Answer, Hypothesis
 from edrift.bench.cases import Case, Expected, Request
 from edrift.bench.context_gen import ContextTruth
@@ -82,10 +83,17 @@ def test_calibration() -> None:
     assert cal["ece"] == pytest.approx(0.9) and cal["brier"] == pytest.approx(0.81)
 
 
-def test_cost_meter_refuses_past_the_cap(tmp_path: Path) -> None:
+@pytest.fixture
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "ledger.jsonl"
+    monkeypatch.setattr(cost_module, "LEDGER", path)
+    return path
+
+
+def test_cost_meter_refuses_past_the_cap(ledger: Path) -> None:
     assert cost("claude-opus-5-5", Usage(input_tokens=1_000_000, output_tokens=100_000)) == pytest.approx(6.0)
-    ledger = tmp_path / "ledger.jsonl"
-    meter = CostMeter(ledger)
+    assert cost("claude-opus-5-5", Usage(0, 0, cache_creation_1h_input_tokens=1_000_000)) == pytest.approx(8.0)
+    meter = CostMeter()
     hold = meter.reserve("claude-sonnet-5-5", 100_000, 10_000, "case-1")
     assert meter.reserved > 0
     meter.settle(hold, Usage(input_tokens=50_000, output_tokens=5_000), "case-1")
@@ -94,16 +102,24 @@ def test_cost_meter_refuses_past_the_cap(tmp_path: Path) -> None:
         meter.reserve("claude-opus-5-5", 20_000_000, 32_000, "too big")
     with pytest.raises(BudgetExceeded, match="no price"):
         meter.reserve("some-unknown-model", 10, 10, "x")
-    assert CostMeter(ledger).spent == pytest.approx(0.15)  # the ledger survives a restart
+    assert CostMeter().spent == pytest.approx(0.15)  # the ledger survives a restart
+    assert ledger.is_file()
 
 
-def test_open_reservations_are_shared_between_meters(tmp_path: Path) -> None:
-    ledger = tmp_path / "ledger.jsonl"
-    first, second = CostMeter(ledger), CostMeter(ledger)  # two processes on the same ledger
-    hold = first.reserve("claude-opus-5-5", 12_000_000, 0, "run")  # worst case 60 USD
+def test_overrun_is_recorded_and_stops_the_run(ledger: Path) -> None:
+    meter = CostMeter()
+    hold = meter.reserve("claude-sonnet-5-5", 1_000, 100, "under-estimated")
+    with pytest.raises(BudgetExceeded, match="exceeded its reservation"):
+        meter.settle(hold, Usage(input_tokens=500_000, output_tokens=1_000), "under-estimated")
+    assert meter.spent == pytest.approx(1.01) and meter.reserved == 0
+
+
+def test_open_reservations_are_shared_between_meters(ledger: Path) -> None:
+    first, second = CostMeter(), CostMeter()  # two processes on the one ledger
+    hold = first.reserve("claude-opus-5-5", 7_500_000, 0, "run")  # worst case 60 USD (one-hour cache write price)
     assert second.reserved == pytest.approx(hold.usd) == pytest.approx(60.0)
     with pytest.raises(BudgetExceeded):
-        second.reserve("claude-opus-5-5", 12_000_000, 0, "parallel run")  # 60 + 60 > 100
+        second.reserve("claude-opus-5-5", 7_500_000, 0, "parallel run")  # 60 + 60 > 100
     first.release(hold, "call failed")
     assert second.reserved == 0 and second.spent == 0
     assert first.cap == HARD_CAP_USD

@@ -80,7 +80,7 @@ EXPLICIT: dict[SplitName, dict[Cause, list[Frame]]] = {
         "heating_sensitivity": [("work_order", "Space heating set point raised from 21 to 23 °C in the {room} after complaints about cold rooms.")],
         "step_change": [("work_order", "New {machine} installed and running continuously.")],
         "meter_fault": [("work_order", "Main meter communication gateway replaced; readings for the coming days may be wrong.")],
-        "non_routine_event": [("calendar", "Building closed for {days} days: users relocated during kitchen renovation.")],
+        "non_routine_event": [("operator_note", "Building closed for {days} days: users relocated during kitchen renovation.")],
         "weather": [("operator_note", "Cold spell forecast for the coming weeks; all heating circuits at full output.")],
     },
     "dev": {
@@ -100,7 +100,7 @@ EXPLICIT: dict[SplitName, dict[Cause, list[Frame]]] = {
         "heating_sensitivity": [("work_order", "Room temperature set points increased by 2 °C across the {room} following user requests.")],
         "step_change": [("work_order", "{machine_cap} commissioned; runs all hours from today.")],
         "meter_fault": [("work_order", "Electricity meter replaced by the grid company; automatic readings disrupted until re-registration.")],
-        "non_routine_event": [("calendar", "Site shut for {days} days while the ventilation ducts are cleaned; staff work elsewhere.")],
+        "non_routine_event": [("work_order", "Site shut for {days} days while the ventilation ducts are cleaned; staff work elsewhere.")],
         "weather": [("operator_note", "Sharp drop in outdoor temperatures expected; caretaker checked that all radiators are on.")],
     },
 }  # fmt: skip
@@ -123,7 +123,7 @@ INDIRECT: dict[SplitName, dict[Cause, list[Frame]]] = {
         "heating_sensitivity": [("work_order", "Heating controller of the {room} replaced; factory parameters loaded until fine tuning.")],
         "step_change": [("calendar", "Merger with the neighbouring unit: one third more users from this week.")],
         "meter_fault": [("work_order", "Network switch in the technical room replaced by {firm}.")],
-        "non_routine_event": [("calendar", "Floor treatment planned; users informed to stay home.")],
+        "non_routine_event": [("operator_note", "Floor treatment planned; users informed to stay home.")],
         "weather": [("operator_note", "Road salt and sand delivered ahead of the winter.")],
     },
     "test": {
@@ -133,7 +133,7 @@ INDIRECT: dict[SplitName, dict[Cause, list[Frame]]] = {
         "heating_sensitivity": [("operator_note", "Users in the {room} wear coats indoors; janitor turned the thermostats up.")],
         "step_change": [("work_order", "{machine_cap} delivered and connected by the supplier.")],
         "meter_fault": [("work_order", "Power cut on the street during grid company works; supply restored after two hours.")],
-        "non_routine_event": [("calendar", "Duct cleaning contractor booked; the site will be empty meanwhile.")],
+        "non_routine_event": [("work_order", "Duct cleaning contractor booked; the site will be empty meanwhile.")],
         "weather": [("operator_note", "Winter tyres fitted on the service van.")],
     },
 }  # fmt: skip

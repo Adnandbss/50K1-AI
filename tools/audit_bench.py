@@ -5,25 +5,36 @@ Prints, for the test split:
    is silent on every no-fault case and loud on every fault would give the answer away);
 2. how often context entries fall exactly on the hour, relevant entries against the others;
 3. how many relevant test sentences already appear in train or dev;
-4. the score of a "no meter" baseline learned on train and dev: a lookup of context sentences to causes, the
-   majority cause by period length and start month, and the trap rule (unknown meter, period after the data).
-   It reads everything a candidate gets except the meter data.
+4. the score of two "no meter" baselines learned on train and dev, which read everything a candidate gets except
+   the meter data: a lookup of context sentences to causes with a fallback on period length and start month; and a
+   naive Bayes on the words of every entry and/or on the form (entry sources and count, period length and month,
+   site category). The form should give no more than refusing traps and guessing the commonest cause; the words
+   are meant to be read, and the documents-only candidate C0 measures that.
+   Both refuse the traps by rule (unknown meter, period after the data). Each case is scored on its own;
+5. how often the screen's own rules (a day at |z| >= 4, or an episode of 7 days or more reaching |z| >= 3) fire on
+   the materialized test data, by cause: the screen removed such anomalies from the host windows, so any found is
+   injected.
 Usage: uv run python tools/audit_bench.py   (needs the raw data, see EDRIFT_DATA_DIR)
 """
 
 from __future__ import annotations
 
+import math
+import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from edrift.bench.cases import BASELINE, Case, host, materialize
+from edrift.bench.cases import BASELINE, SCREEN_BEFORE, SCREEN_DAY_Z, SCREEN_EPISODE, Case, host, materialize
+from edrift.data.datasets import drammen
 from edrift.drift.hourly import hourly_drift
 
 CASES = Path(__file__).resolve().parents[1] / "benchmark" / "cases"
 TZ = "Europe/Oslo"
+CATEGORY = {b: drammen.load(b).meta.category or "?" for b in drammen.building_ids()}
 
 
 def load(split: str) -> list[Case]:
@@ -69,10 +80,50 @@ def no_meter_baseline(train: list[Case], test: list[Case]) -> float:
     return right / len(test)
 
 
+def words(c: Case) -> list[str]:
+    return [w for e in c.context for w in re.findall(r"[a-z]+", e.text.lower())]
+
+
+def form_and_metadata(c: Case) -> list[str]:
+    form = [f"source:{e.source}" for e in c.context] + [f"entries:{len(c.context)}"]
+    meta = [f"weeks:{period_days(c) // 7}", f"month:{c.request.period_start.month}"]
+    return form + meta + [f"category:{CATEGORY.get(c.building, '?')}"]
+
+
+def everything(c: Case) -> list[str]:
+    return words(c) + form_and_metadata(c)
+
+
+def naive_bayes(train: list[Case], test: list[Case], tokens: Callable[[Case], list[str]] = everything) -> float:
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    prior: Counter[str] = Counter()
+    vocabulary: set[str] = set()
+    for c in train:
+        if c.kind == "trap":
+            continue
+        prior[c.expected] += 1
+        counts[c.expected].update(tokens(c))
+        vocabulary.update(tokens(c))
+    right = 0
+    for c in test:
+        if is_trap(c):
+            right += c.expected == "refuse"
+            continue
+        seen = [t for t in tokens(c) if t in vocabulary]
+        scores = {
+            cause: math.log(prior[cause] / sum(prior.values()))
+            + sum(math.log((counts[cause][t] + 1) / (sum(counts[cause].values()) + len(vocabulary))) for t in seen)
+            for cause in prior
+        }
+        right += max(scores, key=lambda cause: scores[cause]) == c.expected
+    return right / len(test)
+
+
 def main() -> None:
     train, dev, test = load("train"), load("dev"), load("test")
 
     flagged: dict[str, list[bool]] = defaultdict(list)
+    strong: dict[str, list[bool]] = defaultdict(list)
     hosts = {}
     for c in test:
         if c.kind == "trap":
@@ -84,6 +135,11 @@ def main() -> None:
         drift = hourly_drift(c.case_id, load_series, data.site.weather["temp_c"], TZ, baseline).drift
         start = pd.Timestamp(c.request.period_start)
         flagged[c.expected].append(any(e.end >= start for e in drift.episodes))
+        after = drift.periods >= start - SCREEN_BEFORE
+        z_hit = bool((np.nan_to_num(np.abs(drift.z), nan=0.0)[after] >= SCREEN_DAY_Z).any())
+        long_hit = any(e.end >= start - SCREEN_BEFORE and e.n_periods >= SCREEN_EPISODE[0]
+                       and e.z_max >= SCREEN_EPISODE[1] for e in drift.episodes)  # fmt: skip
+        strong[c.expected].append(z_hit or long_hit)
     print("1. detector flags the requested period (test):")
     for cause, hits in sorted(flagged.items()):
         print(f"   {cause:20s} {np.mean(hits):4.0%} of {len(hits)}")
@@ -101,7 +157,18 @@ def main() -> None:
     ]
     print(f"3. relevant test sentences already in train or dev: {sum(t in seen for t in relevant)} of {len(relevant)}")
 
-    print(f"4. no-meter baseline, top-1 on test: {no_meter_baseline(train + dev, test):.0%}")
+    learned = train + dev
+    explained = [c for c in test if c.context_truth.regime != "decoys"]
+    silent = [c for c in test if c.context_truth.regime == "decoys"]
+    print(
+        f"4. no-meter baselines, top-1 on test: sentence lookup {no_meter_baseline(learned, test):.0%}; naive Bayes "
+        f"on form and metadata {naive_bayes(learned, test, form_and_metadata):.0%}, on words "
+        f"{naive_bayes(learned, test, words):.0%}, on both {naive_bayes(learned, test):.0%}"
+    )
+    print(
+        f"   naive Bayes on words: {naive_bayes(learned, explained, words):.0%} of the {len(explained)} cases whose "
+        f"documents explain the cause, {naive_bayes(learned, silent, words):.0%} of the {len(silent)} others"
+    )
     lengths = pd.DataFrame({"cause": [c.expected for c in test], "days": [period_days(c) for c in test],
                             "month": [c.request.period_start.month for c in test]})  # fmt: skip
     print("   period length (days) and start month by cause, test:")
@@ -109,6 +176,9 @@ def main() -> None:
                                            days_max=("days", "max"),
                                            months=("month", lambda m: sorted(set(m))))  # fmt: skip
     print(summary.to_string())
+    print("5. strong anomaly (the screen's rules) found in the test data, by cause:")
+    for cause, hits in sorted(strong.items()):
+        print(f"   {cause:20s} {sum(hits)} of {len(hits)}")
 
 
 if __name__ == "__main__":
