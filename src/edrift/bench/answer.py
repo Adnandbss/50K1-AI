@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from edrift.bench.faults import Cause
 
@@ -13,8 +12,8 @@ from edrift.bench.faults import Cause
 class Hypothesis(BaseModel):
     cause: Cause
     confidence: float = Field(ge=0, le=1, description="the candidate's own probability that this is the cause")
-    start: datetime | None = Field(default=None, description="when the cause started to show, if located")
-    end: datetime | None = Field(default=None, description="when it stopped, if it did before the freeze")
+    start: AwareDatetime | None = Field(default=None, description="when the cause started to show, if located")
+    end: AwareDatetime | None = Field(default=None, description="when it stopped, if it did before the freeze")
 
 
 class Answer(BaseModel):

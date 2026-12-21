@@ -65,28 +65,53 @@ used: numpy and pandas generics make it mostly noise at this stage.
 
 ## Phase 1: the benchmark (2026-12-21)
 
-**The daily detector is too sensitive at daily step; the benchmark does not depend on it.** Run on the real 2019
-data with a TOWT fitted on 2018, v1's episode rules (|z| >= 1 for 3 periods, or |z| >= 3 once) applied to daily sums
-put 25 % of days inside an episode, and flag a rise in 38 % of six-week windows with nothing injected
-(90 windows, 45 buildings). Injected faults are flagged 40 % (one-hour schedule shift) to 97 % (strong heating
-sensitivity) of the time: the weak ones barely rise above that noise. So a case does not start from a detector
-alert but from a request an energy manager would make, and telling a real fault from noise is part of what is
-scored (21 no-fault cases). Tuning the detector is measured separately (criteria R4).
+**The daily detector is too sensitive at daily step; the benchmark does not depend on it.** Measured with
+`tools/measure_detection.py`: with a TOWT fitted on 2018, v1's episode rules (|z| >= 1 for 3 periods, or |z| >= 3
+once) applied to daily sums put 30.2 % of 2019 days inside an episode (4,970 of 16,443 days, 45 buildings), and
+flag a rise in 38 % of six-week windows with nothing injected (90 windows). Injected faults are flagged 40 % (a
+one-hour schedule shift) to 97 % (strong heating sensitivity) of the time, so the weak ones barely rise above that
+noise. A case therefore starts from a request an energy manager would make, not from a detector alert, and telling
+a real fault from noise is part of what is scored. Tuning the detector is measured separately (criteria R4).
 
-**Host windows are screened on the real data.** The same detector, run on the unmodified data, marks the days
-inside an episode; a fault is injected only where none occurs from two weeks before its start to the data freeze.
-Real unlabelled drifts would otherwise make the ground truth wrong.
+**The first version of the cases leaked the answer; the review caught it.** A candidate that never read a meter
+scored 72 % top-1 on the test split, through three leaks:
+- the entry that explained the fault was dated a whole number of days before a fault start on the hour, while
+  every other entry had a random time: the timestamp alone told which entry mattered;
+- the same sentences were used in all splits, so a lookup table learned on train solved most test contexts;
+- host windows were screened with the very detector a candidate can run, so its silence meant "nothing injected".
+Fixes: every entry is now dated to a random minute; each split has its own sentence frames, fillers and decoys;
+the screen now only removes strong real anomalies (a day at |z| >= 4, or an episode of 7 days or more reaching
+|z| >= 3). Two weaker cues went too: weather cases had shorter periods and only autumn dates, so every cause now
+shares one calendar (heating seasons) and one period length (21 to 56 days); and the building of each case is
+drawn at random. Audit after the fixes (`tools/audit_bench.py`, test split): the detector flags the requested
+period on 71 % of no-fault and 60 % of weather cases (like real noise), against 67 % to 100 % of faults; 2.1 % of
+relevant entries and 2.0 % of the others fall on the hour; 0 of 82 relevant test sentences appear in train or dev;
+the same no-meter baseline scores 19 %, about what refusing the traps and guessing the commonest cause gives. A
+residual cue stays: no weather case starts in February or March, where no cold spell met the rules in 2019 (4 °C
+colder than the previous four weeks, a 10 % rise, no strong anomaly).
+
+**Candidates see the requested meter only.** Sub-meters carry no injected fault: a flat electric-heating sub-meter
+next to an injected heating fault would contradict the truth, and an expert would rightly reject the cause.
 
 **Fault sizes come from each building's own baseline**: its median load by hour of the week, its TOWT occupancy
-and its heating slope. The slope regression includes day-of-week terms: without them, a cold spell that happens to
-fall on weekdays inflates it (a test with weekday-aligned temperatures gave 4.2 for a true 3.0).
+and its heating slope, fitted on whole local days with day-of-week terms (otherwise a cold spell that happens to
+fall on weekdays inflates the slope; no regression can separate the two when temperature follows the week
+exactly, which a real year does not).
 
-**Every case must have a visible effect** (at least 1 % of the window's energy; for weather, a real 10 % rise that
-prompts the question). Closures are not drawn in nursing homes, where residents live.
+**Every case must have a visible effect** (at least 1 % of the window's energy; for weather, a real 10 % rise
+over the four previous weeks). Closures are not drawn in nursing homes, where residents live.
 
 **Splits by building, stratified by category**: 14 / 9 / 22 buildings for train / dev / test. The two offices land
 in train and dev, so the test split has none. Generation is deterministic (seeds from case ids), and the files are
 checked against SHA-256 fingerprints in `benchmark/cases/MANIFEST.json`: regenerating gives identical bytes.
+
+**One cost ledger, shared.** A first meter kept reservations in memory and took the ledger path as a parameter, so
+two runs on two ledgers, or parallel processes, could each spend the full cap. The ledger is now one fixed file
+for the whole benchmark, and reservations are written to it under a file lock.
+
+**The test answers are public.** `benchmark/cases/test.jsonl` holds the truth next to the requests. Candidates get
+their inputs through `materialize` and have no access to the repository, but a model trained later on public code
+may have seen these answers; results on models released after this commit should say so.
 
 **C1 (rules) and C2 (LightGBM) move to phase 2.** Both work on the measures the analysis tools compute; writing
 the tools first avoids building those measures twice.

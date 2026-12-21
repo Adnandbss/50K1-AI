@@ -39,6 +39,9 @@ ignore = [
     "RUF001", "RUF002", "RUF003",  # ambiguous unicode: °C, ±, × are intended
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"src/edrift/bench/context_gen.py" = ["E501"]  # tables of template sentences read better unwrapped
+
 [tool.pyright]
 include = ["src", "tests", "tools"]
 pythonVersion = "3.12"

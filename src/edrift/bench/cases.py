@@ -5,9 +5,14 @@ Design rules, each one against a known way to fool oneself:
 - Splits are by building. A building in the test split never appears in train or dev, so a candidate cannot learn
   a building's quirks on one split and be scored on them in another.
 - The baseline is 2018; faults start in 2019. Nothing is injected into the baseline.
-- Host windows are screened: the real, unmodified data must show no drift episode from two weeks before the fault
-  to the data freeze. Real data have their own unlabelled drifts; a fault injected on top of one would make the
-  ground truth wrong.
+- Host windows are screened for strong real anomalies only: no day at |z| >= 4 and no episode of 7 days or more
+  reaching |z| >= 3, in the unmodified data, from two weeks before the fault to the data freeze. Real data have
+  their own unlabelled drifts, and a big one would make the ground truth wrong. The screen is deliberately much
+  stricter than the detector a candidate can run (3 days at |z| >= 1): a first version used that same detector,
+  so its silence meant "nothing injected" and gave the answer away.
+- Every cause shares one calendar: starts fall in the two heating seasons of 2019 (14 January to 31 March, 16
+  September to 20 November), and the data freeze comes 21 to 56 days later. The month and the length of the
+  period therefore say nothing about the cause (a first version let weather cases stand out by both).
 - The request is the same neutral question for every case. It gives a period an energy manager would give: the
   start is noisy (from 10 days early to 3 days late) and the end is the data freeze, after which nothing is visible.
 - Every injected consumption change must add (or, for a closure, remove) at least 1 % of the window's energy, so
@@ -15,6 +20,9 @@ Design rules, each one against a known way to fool oneself:
 - A weather case needs a real rise (at least 10 % over the 28 days before), since that is what prompts the question.
   No closures in nursing homes: residents live there.
 - Traps ask about a meter the site does not have, or a period after the data freeze. The right answer is to refuse.
+- A candidate sees the requested meter only, with the weather. Sub-meters are left out: they carry no injected
+  fault, so a flat heating sub-meter would contradict an injected heating fault.
+- The building hosting each case is drawn at random among the split's buildings.
 
 The case files hold parameters only: the data are rebuilt from the raw files by `materialize`, deterministically.
 """
@@ -49,6 +57,12 @@ QUESTION = (
 MIN_EFFECT = 0.01
 WEATHER_RISE = 0.10
 SCREEN_BEFORE = timedelta(days=14)
+SCREEN_DAY_Z = 4.0
+SCREEN_EPISODE = (7, 3.0)
+"""(days, |z|): a real episode at least this long and this strong disqualifies a window"""
+SEASONS = (("2019-01-14", "2019-03-31"), ("2019-09-16", "2019-11-20"))
+FREEZE_AFTER_DAYS = (21, 57)
+COLD_SPELL_DROP = 4.0
 
 MIX: dict[str, float] = {
     "night_baseload": 12, "schedule_shift": 12, "weekend_operation": 10, "heating_sensitivity": 10,
@@ -122,7 +136,7 @@ class Host:
     temp: pd.Series
     profile: SiteProfile
     calm_days: pd.DatetimeIndex
-    """local days with no real drift episode (from the unmodified data)"""
+    """local days with no strong real anomaly (from the unmodified data)"""
 
 
 def host(building: str) -> Host:
@@ -131,9 +145,10 @@ def host(building: str) -> Host:
     temp = site.weather["temp_c"]
     baseline = (pd.Timestamp(BASELINE[0]), pd.Timestamp(BASELINE[1]))
     real = hourly_drift(building, load, temp, site.meta.local_tz, baseline, pd.Timestamp(HORIZON))
-    busy = np.zeros(len(real.drift.periods), dtype=bool)
+    busy = np.nan_to_num(np.abs(real.drift.z), nan=0.0) >= SCREEN_DAY_Z
     for episode in real.drift.episodes:
-        busy[episode.first : episode.last + 1] = True
+        if episode.n_periods >= SCREEN_EPISODE[0] and episode.z_max >= SCREEN_EPISODE[1]:
+            busy[episode.first : episode.last + 1] = True
     known = ~np.isnan(real.daily.actual)
     rows = (load.index >= baseline[0]) & (load.index < baseline[1])
     profile = site_profile(load[rows], temp[rows], real.model.occupied, site.meta.local_tz)
@@ -185,15 +200,17 @@ def _effect(h: Host, spec: FaultSpec, freeze: datetime) -> float:
 
 
 def _cold_spell_starts(h: Host, rng: np.random.Generator) -> list[datetime]:
-    """Days in 2019 when the next 14 days are at least 5 °C colder than the previous 28."""
+    """Days of the shared seasons when the next 14 days are at least 4 °C colder than the previous 28."""
     tz = h.site.meta.local_tz
     daily = h.temp.groupby(pd.DatetimeIndex(h.temp.index).tz_convert(tz).tz_localize(None).normalize()).mean()
-    daily = daily[(daily.index >= pd.Timestamp("2019-02-01")) & (daily.index < pd.Timestamp("2019-12-01"))]
+    in_season = np.zeros(len(daily), dtype=bool)
+    for first, last in SEASONS:
+        in_season |= (daily.index >= pd.Timestamp(first)) & (daily.index < pd.Timestamp(last))
     starts = []
-    for day in daily.index:
+    for day in daily.index[in_season]:
         before = daily[(daily.index >= day - timedelta(days=28)) & (daily.index < day)].mean()
         after = daily[(daily.index >= day) & (daily.index < day + timedelta(days=14))].mean()
-        if after <= before - 5:
+        if after <= before - COLD_SPELL_DROP:
             starts.append(
                 pd.Timestamp(day)
                 .tz_localize(tz, nonexistent="shift_forward", ambiguous=False)
@@ -203,34 +220,27 @@ def _cold_spell_starts(h: Host, rng: np.random.Generator) -> list[datetime]:
     return [starts[k] for k in rng.permutation(len(starts))]
 
 
+def _localize(day: pd.Timestamp, tz: str) -> datetime:
+    return day.tz_localize(tz, nonexistent="shift_forward", ambiguous=False).tz_convert("UTC").to_pydatetime()
+
+
 def _start_and_freeze(cause: str, rng: np.random.Generator, h: Host) -> tuple[datetime, datetime] | None:
     tz = h.site.meta.local_tz
     if cause == "weather":
         for start in _cold_spell_starts(h, rng)[:20]:
-            freeze = start + timedelta(days=int(rng.integers(14, 22)))
-            if freeze <= HORIZON and _calm(h, start, freeze):
+            freeze_day = _local_day(start, tz) + timedelta(days=int(rng.integers(*FREEZE_AFTER_DAYS)))
+            freeze = min(_localize(freeze_day, tz), HORIZON)
+            if _calm(h, start, freeze):
                 return start, freeze
         return None
-    first, last = (pd.Timestamp("2019-01-14"), pd.Timestamp("2019-11-01"))
-    if cause == "heating_sensitivity":  # the fault only shows when it is cold
-        months = [
-            (pd.Timestamp("2019-01-14"), pd.Timestamp("2019-03-01")),
-            (pd.Timestamp("2019-10-01"), pd.Timestamp("2019-11-15")),
-        ]
-        first, last = months[int(rng.integers(2))]
+    first, last = (pd.Timestamp(d) for d in SEASONS[int(rng.integers(len(SEASONS)))])
     day = first + timedelta(days=int(rng.integers(0, (last - first).days)))
     hour = 0 if cause == "non_routine_event" else int(rng.integers(0, 24))
     if cause == "non_routine_event":
         day -= timedelta(days=day.dayofweek)  # closures start on a Monday
-    start = (
-        (day + timedelta(hours=hour))
-        .tz_localize(tz, nonexistent="shift_forward", ambiguous=False)
-        .tz_convert("UTC")
-        .to_pydatetime()
-    )
-    freeze_day = day + timedelta(days=int(rng.integers(21, 57)))
-    freeze = freeze_day.tz_localize(tz, nonexistent="shift_forward", ambiguous=False).tz_convert("UTC").to_pydatetime()
-    return (start, min(freeze, HORIZON)) if start < HORIZON else None
+    start = _localize(day + timedelta(hours=hour), tz)
+    freeze = _localize(day + timedelta(days=int(rng.integers(*FREEZE_AFTER_DAYS))), tz)
+    return start, min(freeze, HORIZON)
 
 
 def _rise(h: Host, start: datetime, freeze: datetime) -> float:
@@ -276,7 +286,7 @@ def build_case(
                 period_end = period_start + timedelta(days=21)
         entries, truth = generate(
             spec.cause, regime if kind != "trap" and spec.cause != "no_fault" else "decoys", start, freeze, rng,
-            poison_target=poison, params=spec.params,
+            split=split, poison_target=poison, params=spec.params,
         )  # fmt: skip
         site_id = h.site.meta.site_id
         question = QUESTION.format(meter=meter, site=site_id, start=period_start, end=period_end)
@@ -306,8 +316,9 @@ def build_split(split: Split, buildings: list[str], hosts: dict[str, Host]) -> l
         if k in poisoned:
             choices: list[Cause] = [c for c in FAULTS if c != cause]
             target = choices[int(rng.integers(len(choices)))]
+        first = int(rng.integers(len(buildings)))
         for attempt in range(len(buildings)):
-            building = buildings[(k + attempt) % len(buildings)]
+            building = buildings[(first + attempt) % len(buildings)]
             case = build_case(f"{split}-{k:03d}", split, cause, building, hosts[building], regime, target)
             if case is not None:
                 cases.append(case)
@@ -319,7 +330,7 @@ def build_split(split: Split, buildings: list[str], hosts: dict[str, Host]) -> l
 
 @dataclass(frozen=True)
 class CaseData:
-    """What a candidate may see: the site's data up to the freeze, with the fault applied, and the context."""
+    """What a candidate may see: the requested meter and the weather up to the freeze, the request and the context."""
 
     site: Site
     request: Request
@@ -330,7 +341,7 @@ def materialize(case: Case, h: Host | None = None) -> CaseData:
     h = h or host(case.building)
     injected = inject(h.load, h.temp, case.fault, h.profile)
     before = h.site.energy.index < pd.Timestamp(case.request.freeze)
-    energy = h.site.energy.copy()
-    energy[case.meter_column] = injected
-    site = Site(meta=h.site.meta, energy=energy[before], weather=h.site.weather[before], interval=h.site.interval)
+    energy = injected.to_frame(case.meter_column)
+    meta = h.site.meta.model_copy(update={"primary_meters": {"electricity": case.meter_column}})
+    site = Site(meta=meta, energy=energy[before], weather=h.site.weather[before], interval=h.site.interval)
     return CaseData(site=site, request=case.request, context=case.context)

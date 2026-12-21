@@ -66,11 +66,13 @@ def test_scores_need_every_case_and_bootstrap_by_building() -> None:
     mixed = score_all(
         cases, [answer(c.case_id, "step_change" if k % 2 else "meter_fault") for k, c in enumerate(cases)]
     )
-    estimate, low, high = cluster_bootstrap(mixed, lambda d: float(d["top1"].mean()))
-    assert estimate == 0.5 and low <= 0.5 <= high
-    diff, low, high = paired_difference(good, mixed, "top1")
+    estimate, low, high, draws = cluster_bootstrap(mixed, lambda d: float(d["top1"].mean()))
+    assert estimate == 0.5 and low <= 0.5 <= high and draws == 2000
+    diff, low, _, _ = paired_difference(good, mixed, "top1")
     assert diff == 0.5 and low > 0
     assert pass_k([good, good]) == 1.0 and pass_k([good, mixed]) == 0.5
+    with pytest.raises(ValueError, match="same cases"):
+        pass_k([good, good.iloc[1:]])
 
 
 def test_calibration() -> None:
@@ -82,17 +84,29 @@ def test_calibration() -> None:
 
 def test_cost_meter_refuses_past_the_cap(tmp_path: Path) -> None:
     assert cost("claude-opus-5-5", Usage(input_tokens=1_000_000, output_tokens=100_000)) == pytest.approx(6.0)
-    with pytest.raises(ValueError):
-        CostMeter(tmp_path / "ledger.jsonl", cap_usd=HARD_CAP_USD + 1)
-    meter = CostMeter(tmp_path / "ledger.jsonl", cap_usd=1.0)
-    hold = meter.reserve("claude-sonnet-5-5", 100_000, 10_000)
-    meter.settle(hold, "claude-sonnet-5-5", Usage(input_tokens=50_000, output_tokens=5_000), "case-1")
+    ledger = tmp_path / "ledger.jsonl"
+    meter = CostMeter(ledger)
+    hold = meter.reserve("claude-sonnet-5-5", 100_000, 10_000, "case-1")
+    assert meter.reserved > 0
+    meter.settle(hold, Usage(input_tokens=50_000, output_tokens=5_000), "case-1")
     assert meter.spent == pytest.approx(0.15) and meter.reserved == 0
     with pytest.raises(BudgetExceeded):
-        meter.reserve("claude-opus-5-5", 200_000, 32_000)
+        meter.reserve("claude-opus-5-5", 20_000_000, 32_000, "too big")
     with pytest.raises(BudgetExceeded, match="no price"):
-        meter.reserve("some-unknown-model", 10, 10)
-    assert CostMeter(tmp_path / "ledger.jsonl").spent == pytest.approx(0.15)  # the ledger survives a restart
+        meter.reserve("some-unknown-model", 10, 10, "x")
+    assert CostMeter(ledger).spent == pytest.approx(0.15)  # the ledger survives a restart
+
+
+def test_open_reservations_are_shared_between_meters(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    first, second = CostMeter(ledger), CostMeter(ledger)  # two processes on the same ledger
+    hold = first.reserve("claude-opus-5-5", 12_000_000, 0, "run")  # worst case 60 USD
+    assert second.reserved == pytest.approx(hold.usd) == pytest.approx(60.0)
+    with pytest.raises(BudgetExceeded):
+        second.reserve("claude-opus-5-5", 12_000_000, 0, "parallel run")  # 60 + 60 > 100
+    first.release(hold, "call failed")
+    assert second.reserved == 0 and second.spent == 0
+    assert first.cap == HARD_CAP_USD
 
 
 def test_scores_frame_has_one_row_per_case() -> None:

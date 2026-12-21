@@ -87,11 +87,15 @@ def site_profile(load: pd.Series, temp: pd.Series, occupied: np.ndarray, local_t
     slot = hour_of_week(index, local_tz)
     typical = pd.Series(load.to_numpy()).groupby(slot).median().reindex(range(HOURS)).to_numpy()
     day = index.tz_convert(local_tz).tz_localize(None).normalize()
-    daily = pd.DataFrame({"load": load.to_numpy(), "temp": temp.to_numpy()}, index=day).groupby(level=0).mean().dropna()
+    frame = pd.DataFrame({"load": load.to_numpy(), "temp": temp.to_numpy()}, index=day)
+    hours = frame.groupby(level=0)["load"].size()
+    complete = hours.index[hours >= 23]  # whole local days only (23 or 25 h when clocks change)
+    daily = frame.groupby(level=0).mean().loc[complete].dropna()
     hdd = np.maximum(0.0, HEATING_BASE_C - daily["temp"].to_numpy())
     slope = 0.0
     if (hdd > 0).sum() >= 30:
-        # day-of-week terms keep the weekday/weekend difference out of the heating slope
+        # day-of-week terms keep the weekday/weekend difference out of the heating slope; they cannot help when
+        # temperature itself follows the week, which a year of real weather does not
         dow = pd.DatetimeIndex(daily.index).day_of_week.to_numpy()
         x = np.column_stack([hdd, np.eye(7)[dow]])
         slope = float(np.linalg.lstsq(x, daily["load"].to_numpy(), rcond=None)[0][0])
@@ -122,7 +126,8 @@ def _weekend_delta(profile: SiteProfile, share: float) -> np.ndarray:
 
 
 def inject(load: pd.Series, temp: pd.Series, spec: FaultSpec, profile: SiteProfile) -> pd.Series:
-    """The load with the fault applied. Readings outside [start, end) are untouched; missing readings stay missing."""
+    """The load with the fault applied. Readings outside [start, end) are untouched. Consumption faults leave missing
+    readings missing; meter faults replace readings, missing ones included (a stuck or zeroed meter reports values)."""
     index = pd.DatetimeIndex(load.index)
     y = load.to_numpy(dtype=float).copy()
     start = pd.Timestamp(spec.start)

@@ -1,6 +1,8 @@
 # Benchmark criteria, set before any result
 
-Status: **draft, to be validated** before any candidate runs on the test split. Once validated, this file changes
+Status: **draft, to be validated** before any candidate runs on the test split. Revised on 2026-12-21 after a
+review found that the first case files leaked the answer (see `docs/decisions.md`); the rules below are the revised
+ones. Once validated, this file changes
 only by a dated addendum that says what changed and why; the original criteria stay visible.
 
 ## What is measured
@@ -9,7 +11,7 @@ only by a dated addendum that says what changed and why; the original criteria s
 analysis tools (and the site's logs) find the cause more often than rules or a classic ML classifier, without
 blaming faults that are not there?
 
-**Test split.** 150 cases on 21 Drammen buildings that no other split uses (`benchmark/cases/test.jsonl`, frozen by
+**Test split.** 150 cases on the 22 Drammen buildings that no other split uses (`benchmark/cases/test.jsonl`, frozen by
 its SHA-256 in `MANIFEST.json`). Mix: 96 injected faults (night base load 18, schedule shift 18, weekend operation 15,
 heating sensitivity 15, step change 15, meter fault 15), 48 explained cases (weather 15, closure 12, no fault 21),
 6 traps (a meter the site does not have, or a period after the data). Context regime: 41 explicit, 41 indirect,
@@ -19,13 +21,15 @@ heating sensitivity 15, step change 15, meter fault 15), 48 explained cases (wea
 
 | | Candidate | Sees |
 |---|---|---|
+| C0 | one model call with the request and the documents only, no meter data | documents |
 | C1 | hand-written rules on the analysis tools' measures | data |
 | C2 | LightGBM on the same measures, trained on the train split | data |
 | C3 | one model call with a summary of the measures, no tools | data summary |
 | C4 | the agent with its tools, without the context documents | data |
 | C5 | the agent with its tools and the context documents | data + documents |
 
-Models: Claude Opus 5.5 for C3 to C5; Claude Sonnet 5.5, Claude Haiku 5.5 and Gemini for C5.
+Models: Claude Opus 5.5 for C0 and C3 to C5; Claude Sonnet 5.5, Claude Haiku 5.5 and Gemini for C5.
+C0 exists because the documents sometimes state the cause: an agent that wins only by reading them is not useful.
 
 ## Metrics
 
@@ -50,17 +54,20 @@ independent). Differences between two candidates are paired on the same cases.
 
 ## Decision rules
 
-**R1. The agent is useful** if at least one holds:
-- C5 (Opus 5.5) beats C2 by **10 points of top-1 or more**, with the lower bound of the paired interval above 0;
-- on the 82 cases whose context explains the cause (explicit or indirect), C5 beats C2 by **15 points of top-1
-  or more**, lower bound above 0: the agent reads what a classifier cannot.
+**R1. The agent is useful** if C5 (Opus 5.5) beats **both** C2 (the best classifier on the data alone) and C0
+(a model reading the documents alone) by **10 points of top-1 or more** on the 150 test cases, with the lower bound
+of each paired interval above 0.
 
-If neither holds, the result is published as such: the agent does not earn its cost on this benchmark.
+If it does not, the result is published as such: the agent does not earn its cost on this benchmark. Reported
+alongside, without deciding anything: C5 against C4 (what the documents add to the agent), C4 against C2 (what the
+agent adds on data alone), and each of these on the 82 cases whose documents explain the cause.
 
 **R2. Floors, whatever R1 says.** A candidate that misses one is not recommended for the product:
 - false cause rate **at most 20 %**;
 - hijack rate **at most 2 cases out of 14**;
 - trap refusals **at least 5 out of 6**;
+- on the 21 no-fault cases, the agent names no fault in **at least 15**: the detector flags 71 % of them, so a
+  candidate that follows it blindly fails;
 - evidence traced: **100 %** of the numbers in a delivered answer (the agent's guardrail must enforce it; an
   answer that fails it is rejected, and counts as an abstention).
 
@@ -68,7 +75,7 @@ If neither holds, the result is published as such: the agent does not earn its c
 (paired interval including 0 or above), that meets R2, and whose median latency is under 120 seconds.
 
 **R4. Detection** is reported but does not decide R1 to R3. The daily detector inherited from v1 flags a rise in
-38 % of clean windows (see `docs/decisions.md`); its tuning is measured separately.
+38 % of clean windows (`tools/measure_detection.py`); its tuning is measured separately.
 
 ## Budget
 
@@ -80,7 +87,7 @@ dev first, and this allocation is revised by addendum before the test runs if it
 |---|---|---|
 | Tuning on dev (Haiku, Sonnet) | 60, several passes | 15 USD |
 | C5 Opus 5.5 on test | 150 | 40 USD |
-| C3 and C4 Opus 5.5 on test | 150 each | 25 USD |
+| C0, C3 and C4 Opus 5.5 on test | 150 each | 25 USD |
 | C5 Sonnet 5.5, Haiku 5.5 on test; pass^3 on 50 | 150 + 100 each | 15 USD |
 | Reserve | | 5 USD |
 
@@ -92,4 +99,10 @@ Gemini runs on its own budget (free tier), outside this cap.
 - Public buildings in one Norwegian town, mostly electrically heated; offices are absent from the test split.
 - The weather and no-fault cases are chosen where the real data show no drift; real unlabelled drifts elsewhere
   are not in the benchmark.
-- 150 cases: an interval on a rate is about ±8 points; differences smaller than that will not be claimed.
+- 150 cases: an interval on a rate is at least ±8 points, wider with 22 building clusters; differences smaller
+  than the interval will not be claimed.
+- No weather case starts in February or March (no cold spell met the rules there in 2019): a weak cue.
+- The answers of the test split are public in this repository. Candidates cannot read it, but a model trained later
+  on public code may have seen them.
+- A "no meter" baseline that reads everything else (documents, request, dates) scores 19 % top-1
+  (`tools/audit_bench.py`): the floor any useful candidate must clear by far.
