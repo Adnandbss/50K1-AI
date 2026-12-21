@@ -464,13 +464,12 @@ def _evidence_problem(e: Evidence, results: Mapping[str, object], status: str) -
     except KeyError:
         return f"result {e.ref} has no field {e.field!r}"
     if isinstance(actual, Mapping | list):
+        if not actual:  # an empty list or object is evidence of absence (no issue, no episode), cited as [] or {}
+            empty = "[]" if isinstance(actual, list) else "{}"
+            if e.value.strip() == empty:
+                return None
+            return f"{e.ref}.{e.field} is empty: to show that nothing was found, cite it with the value {empty}"
         inside = [p for p, _ in _paths(actual, path)][:3]
-        if not inside:
-            kind = "list" if isinstance(actual, list) else "object"
-            return (
-                f"{e.ref}.{e.field} is an empty {kind}: there is no value to cite. Say it in words (for example, no "
-                "episode was raised) or cite another single field of the result"
-            )
         return f"{e.ref}.{e.field} is not a single value; cite one value inside it, such as {', '.join(inside)}"
     if not _same(e.value, actual):
         hint = ""

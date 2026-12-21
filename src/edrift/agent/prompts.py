@@ -29,7 +29,8 @@ add up to at most 1), when it started to show (local date or time) and, if it st
 - evidence: every result has a ref (r1, r2, ... or the refs given with the material). Cite the values each cause \
 rests on, kept or ruled out, as {ref, field, value}: field is the path to one single value (gap_share, \
 largest[0].hour, entries[2].text), never a whole list or object, and value is copied exactly as the result gives it \
-(a document may be quoted by an excerpt of 20 characters or more).
+(a document may be quoted by an excerpt of 20 characters or more). An empty list shows that nothing was found (no \
+issue, no episode): cite it with the value [].
 - Every number you write, anywhere in the report (summary, reasoning, ruled-out reasons, site checks), must appear \
 in a result cited as evidence somewhere in the report. If you use a figure from a result, cite that result. You may \
 round a number, drop its sign, or write a share as a percentage (0.12 as 12 %). Do not write numbers you computed \

@@ -317,3 +317,17 @@ must come from a cited result, and that differences and complements are not allo
 the four rejected first reports: the schema change alone fixes one; the other three depend on the model following
 the prompt, which the next probe measures. It also measured that citing more results raises the chance of an
 invented number passing (addendum 5 gives the figures).
+
+**Two more probes on the same five dev cases.** After the change, Claude Haiku 5.5 delivered a report on all five
+(before: four and an abstention), two first reports passed without repair (before: one), every report cited evidence
+for its ruled-out causes (9 to 15 items), and every rejected report was fixed on its repair turn; accuracy stayed at
+three out of five, the same two cases missed. Claude Sonnet 5.5 then got all five right, including both, in 14
+seconds per case (median) with 6 to 8 tool calls, for 0.036 USD per case; no request was declined, so the fallback
+never ran. Prompt caching keeps a Sonnet case cheaper than the first estimate; Opus 5.5 should cost about 0.07 USD
+per case. In all three probes, 0.53 USD.
+
+**An empty list is now evidence of absence.** Four of Sonnet's five first reports were rejected for the same reason:
+citing `issues` or `episodes`, empty, to show that nothing was found. That is true evidence (an empty list of meter
+issues is what a clean meter looks like) and it cannot carry a number, so an empty list or object cited as `[]` or
+`{}` is now accepted, and the prompt says so. Sonnet also wrote few figures (0 to 4 per report): a strict guardrail
+can push a model towards vague text, so the number of figures per report is now worth watching.

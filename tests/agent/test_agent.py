@@ -615,10 +615,11 @@ def test_evidence_problems_say_how_to_fix_them() -> None:
     assert any("(that text is at r4.entries[1].text)" in p for p in check(body, results, TZ).problems)
 
     results["r5"] = {"episodes": [], "daily_error": 0.2}
+    body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r5", "field": "episodes", "value": "none"}]
+    assert any("r5.episodes is empty: to show that nothing was found, cite it with the value []" in p
+               for p in check(body, results, TZ).problems)  # fmt: skip
     body["hypotheses"][0]["evidence"] = [*CITE_R1, {"ref": "r5", "field": "episodes", "value": "[]"}]
-    assert any(
-        "r5.episodes is an empty list: there is no value to cite" in p for p in check(body, results, TZ).problems
-    )
+    assert check(body, results, TZ).problems == []  # an empty list is evidence that nothing was found
 
 
 def test_the_hint_never_points_to_an_error() -> None:
