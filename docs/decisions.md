@@ -210,3 +210,31 @@ could displace a column named "Outdoor temperature". The rule since: ingestion n
 saying so. The report separates assumptions (readings that could change a value, with what a wrong guess would cost)
 from notes (readings the file itself settles), so that a plain file carries only two assumptions: the time zone and
 whether stamps mark interval starts.
+
+## Phase 3: the agent
+
+**A loop written by hand, not a framework.** The agent is a manual loop on the Messages API with the Python SDK:
+every decision (what ends an investigation, what a failed report costs, how a fallback is echoed back) sits in one
+function that can be read and tested, and the comparison candidates (C0, C3, C4) reuse it with fewer tools. The SDK's
+tool runner would have hidden the turn structure the guardrail and the cost meter need.
+
+**The report is a tool call, checked in code.** Opus 5.5 refuses forced tool choice, so the prompt asks for
+`submit_report` and the loop reminds the model once if a turn ends without it. The guardrail (`edrift.agent.report`)
+enforces criteria R2 before an answer is delivered: evidence must name an existing result, field and value; every
+number in the text must be found in the investigation's results (rounded, unsigned, or a share as a percentage);
+dates, times and years are not counted. One repair turn, then an abstention. Its known blind spots (numbers in words,
+chance matches of low-precision numbers in long results) are written down in the walkthrough.
+
+**The history is append-only.** Replies go back unchanged, results are appended, reminders are new messages; nothing
+is edited or removed. This keeps the prompt cache warm and the model's earlier thinking valid (Opus 5.5 binds a
+thinking block to the exact history before it); the block-binding setting is "error", so an accidental edit fails
+loudly. A test checks that each request starts with the whole previous one.
+
+**Cost when a model falls back.** With server-side fallbacks, a declined turn is rerun on another model in the same
+call, at that model's prices. The meter now reserves the worst case on both models and settles each attempt the API
+reports at its own price; the fallback models' prices were added, with cache reads charged at the full input price
+since their cache-read price is not listed. A call that fails after it may have been billed now counts its whole
+reservation as spent, so the meter can overstate spending but not understate it.
+
+**Left out, on purpose.** Eager input streaming (it turns off the server's validation of tool inputs, which are a
+few dates here); message threads (short, cached conversations gain little).

@@ -1,0 +1,132 @@
+"""Run an LLM candidate (C0, C3, C4 or C5) on benchmark cases, with every call metered against the hard cap.
+
+    uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --dry-run
+    uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --max-usd 1
+
+--dry-run calls nothing: it builds each case's first request and prints its size and the worst-case cost of one
+call, to size a run before paying for it. A paid run needs credentials (`ant auth login`, or ANTHROPIC_API_KEY);
+it stops before a case once this run has spent --max-usd, and every call still goes through the ledger's 100 USD
+cap. The dev split is the default; the test split is for the final evaluation (phase 4) and needs --final.
+
+Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import cast, get_args
+
+import anthropic
+
+from edrift.agent import prompts
+from edrift.agent.loop import FALLBACKS, AgentConfig, Effort
+from edrift.agent.report import SUBMIT_TOOL
+from edrift.agent.tools import Toolbox
+from edrift.bench.candidates.llm import NAMES, Kind, documents_material, measures_material, run_case
+from edrift.bench.cases import Case, Host, host, materialize
+from edrift.bench.cost import CostMeter, price_of
+from edrift.bench.score import score_all, summary
+
+ROOT = Path(__file__).resolve().parents[1]
+CHARS_PER_TOKEN = 3.5
+
+
+def load(split: str) -> list[Case]:
+    lines = (ROOT / "benchmark" / "cases" / f"{split}.jsonl").read_text().splitlines()
+    return [Case.model_validate_json(line) for line in lines]
+
+
+def first_request_chars(kind: Kind, case: Case, data: object) -> int:
+    from edrift.bench.cases import CaseData
+
+    assert isinstance(data, CaseData)
+    if kind in ("c4", "c5"):
+        tools = [s.param() for s in Toolbox(data, documents=kind == "c5").specs] + [SUBMIT_TOOL]
+        system, request = prompts.agent_system(kind == "c5"), case.request.question
+    else:
+        tools = [SUBMIT_TOOL]
+        material = documents_material(data) if kind == "c0" else measures_material(data)
+        system, request = prompts.one_call_system(kind), prompts.material_request(case.request.question, material)
+    return len(json.dumps(tools)) + len(system) + len(request)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--candidate", choices=list(NAMES), required=True)
+    parser.add_argument("--model", default="claude-opus-5-5")
+    parser.add_argument("--effort", default="medium", choices=list(get_args(Effort)))
+    parser.add_argument("--split", default="dev", choices=["train", "dev", "test"])
+    parser.add_argument("--final", action="store_true", help="required to run on the test split (phase 4)")
+    parser.add_argument("--cases", type=int, default=None, help="the first N cases of the split")
+    parser.add_argument("--case-ids", nargs="*", default=None)
+    parser.add_argument("--max-usd", type=float, default=1.0, help="stop before a case once this run spent this")
+    parser.add_argument("--max-tokens", type=int, default=32000)
+    parser.add_argument("--max-turns", type=int, default=12)
+    parser.add_argument("--run", default=None, help="run name (default: candidate_model_effort_split)")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    if args.split == "test" and not args.final:
+        sys.exit("the test split is for the final evaluation (phase 4): add --final to run on it")
+    kind = cast(Kind, args.candidate)
+    price_of(args.model)  # refuse an unpriced model before anything else
+    cfg = AgentConfig(model=args.model, effort=args.effort, max_tokens=args.max_tokens, max_turns=args.max_turns)
+    cases = load(args.split)
+    if args.case_ids:
+        cases = [c for c in cases if c.case_id in set(args.case_ids)]
+    if args.cases:
+        cases = cases[: args.cases]
+    run = args.run or f"{NAMES[kind]}_{args.model}_{args.effort}_{args.split}"
+    out = ROOT / "runs" / "agent" / run
+    hosts: dict[str, Host] = {}
+
+    if args.dry_run:
+        p = price_of(args.model)
+        for case in cases:
+            data = materialize(case, hosts.setdefault(case.building, host(case.building)))
+            tokens = first_request_chars(kind, case, data) / CHARS_PER_TOKEN
+            worst = (tokens * p.input * 2 + cfg.max_tokens * p.output) / 1e6
+            fallback = " (plus a fallback rerun if one happens)" if FALLBACKS.get(args.model) else ""
+            print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,.0f} tokens, "
+                  f"worst case of one call {worst:.3f} USD{fallback}")  # fmt: skip
+        return
+
+    client = anthropic.Anthropic(max_retries=4)
+    meter = CostMeter()
+    out.mkdir(parents=True, exist_ok=True)
+    spent_before = meter.spent
+    answers, outcomes, done = [], [], []
+    for case in cases:
+        if meter.spent - spent_before >= args.max_usd:
+            print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
+            break
+        data = materialize(case, hosts.setdefault(case.building, host(case.building)))
+        answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
+        answers.append(answer)
+        outcomes.append(outcome)
+        done.append(case)
+        with (out / "answers.jsonl").open("a", encoding="utf-8") as f:
+            f.write(answer.model_dump_json() + "\n")
+        top = answer.top or answer.status
+        print(f"{case.case_id} expected {case.expected:19s} got {top:19s} ({outcome.reason}) "
+              f"{outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns, {outcome.tool_calls} tools, "
+              f"numbers {answer.numbers_traced}/{answer.numbers_cited}")  # fmt: skip
+    if not done:
+        return
+    costs = [o.usd for o in outcomes]
+    ends = dict(Counter(o.reason for o in outcomes))
+    models = dict(Counter(m for o in outcomes for m in o.models))
+    print(f"\n{len(done)} cases: {sum(costs):.3f} USD in all, {statistics.mean(costs):.4f} per case "
+          f"(max {max(costs):.4f}), median {statistics.median(o.seconds for o in outcomes):.0f} s; "
+          f"ends: {ends}; models: {models}")  # fmt: skip
+    print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
+    s = summary(score_all(done, answers))
+    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
+
+
+if __name__ == "__main__":
+    main()

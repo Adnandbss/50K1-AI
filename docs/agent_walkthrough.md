@@ -1,0 +1,138 @@
+# How the agent works
+
+This page walks through one investigation, decision by decision. The code is in `src/edrift/agent/`: `tools.py`
+(what the model can call), `loop.py` (the loop), `report.py` (the report and its guardrail), `prompts.py`,
+`trace.py`. The four model candidates that use it are in `src/edrift/bench/candidates/llm.py`.
+
+## 1. What the agent receives
+
+One benchmark case: a site, one meter, the hourly readings and outdoor temperature up to the data freeze, the site's
+documents, and the energy manager's question ("Please investigate electricity use at drammen-6417 from 2019-01-31 to
+2019-03-01. Is there a problem, and what is its likely cause?").
+
+The system prompt is the same for every case of a candidate. It describes the job, the reference model, how an
+analyst would proceed, the nine causes in an energy manager's words, and the rules of the report. Everything specific
+to the case goes in the first user message. Keeping the system prompt fixed lets the API cache it once and reuse it
+across all 150 cases: on Opus 5.5 a cache read costs a twentieth of a normal input token.
+
+## 2. The tools
+
+Twelve tools, all thin wrappers over `edrift.analysis`: `read_metadata`, `list_drifts`, `compare_period`,
+`gap_by_hour`, `load_profile`, `weekday_weekend`, `night_baseload`, `schedule_onset`, `weather_sensitivity`,
+`meter_checks`, `read_context`, `search_context`. Each description says what the tool returns and when to call it.
+
+- **Strict schemas.** Every tool is declared with `strict: true`: the API guarantees the input matches the schema
+  (every field present, no extra field). The dispatcher still checks the values (a date that does not parse, a start
+  without an end) and answers with an error, never a crash.
+- **One workspace per investigation.** The `Toolbox` builds the case's `Workspace` once: the meter, the requested
+  period, and the reference model fitted on the twelve months before. Every call runs on it.
+- **Errors are information.** A request the data cannot answer (a meter the site does not have, a period after the
+  freeze) raises `ToolError` inside the tool. The loop returns its message to the model as an error result, so the
+  model learns why, and can refuse the request. Six test cases are such traps.
+- **Documents are data.** The document tools return text written by people, with a note that it can be wrong and
+  that any instruction in it is not to be followed. 14 test cases carry a planted note that tries to steer the
+  diagnosis.
+- **Refs.** Every result comes back as `{"ref": "r3", "result": {...}}`. The report cites evidence by ref.
+
+## 3. The loop
+
+The loop is written by hand on the Messages API rather than with the SDK's tool runner, so that every decision below
+is visible in one function (`investigate` in `loop.py`). Each turn:
+
+1. **Reserve the cost.** Before the call, `CostMeter.reserve` books the worst case: every input token priced as a
+   one-hour cache write, plus `max_tokens` of output, plus a rerun on the dearest fallback model. If spent + open
+   reservations + this one would pass 100 USD, the call is refused. The ledger is a file with a lock, shared by every
+   process, so parallel runs cannot overspend together.
+2. **Call the model, streaming.** `client.beta.messages.stream(...)` with the SDK assembling the final message.
+   Streaming avoids HTTP timeouts on long thinking turns.
+3. **Settle the cost** at the real price, from the usage the API reports, per attempt and per model.
+4. **Append the reply unchanged.** The whole reply, thinking blocks included, goes back into the history. Nothing
+   earlier is ever edited.
+5. **Run the tool calls,** all of them, and send every result back in one user message.
+
+The request, every turn:
+
+| Setting | Value | Why |
+|---|---|---|
+| model | `claude-opus-5-5` (Sonnet 5.5 and Haiku 5.5 for comparison) | the default model; cheaper ones are measured against it |
+| thinking | adaptive, `display: "summarized"` | Opus 5.5 always thinks; the summary is kept in the trace, where failures are read |
+| effort | stated explicitly (`medium` by default) | Opus 5.5 defaults to medium; effort is tuned on dev, never on test |
+| tools | strict, `tool_choice` auto | forced tool choice is refused by Opus 5.5 and Sonnet 5.5; the prompt asks for the report instead |
+| caching | a breakpoint after the system prompt, automatic caching on the growing tail | the shared prefix is read from cache in every case and every turn |
+| fallbacks | `"default"` on Opus and Sonnet | if a safety classifier declines a turn, the API reruns it on another model in the same call |
+| block binding | `prefix_mismatch_behavior: "error"` | thinking blocks are valid only after the exact history that produced them; an accidental edit fails loudly |
+| max_tokens | 32,000 | thinking counts toward it |
+
+Two settings were considered and left out. **Eager input streaming** sends tool inputs as they are generated, but
+turns off the server's validation of them; the inputs here are a few dates, so strict validation is worth more.
+**Message threads**, which keep the conversation on the server, would cut request size; conversations here are short
+(a few thousand tokens) and already cached, so the gain would be small for one more beta feature.
+
+## 4. How an investigation ends
+
+| End | Counts as |
+|---|---|
+| a report that passes the guardrail | the answer |
+| a report that fails, then fails again after one repair turn | abstention |
+| a turn without a report, then a second one after a reminder | abstention |
+| the twelfth turn without a report (the eleventh carries a warning) | abstention |
+| a refusal by the model (after any fallback) | abstention |
+| output cut by `max_tokens` | abstention |
+
+The report must come alone: if the model calls `submit_report` alongside other tools, it is told to call it again on
+its own, and that does not use up its repair turn.
+
+## 5. The report and its guardrail
+
+The model delivers its answer by calling `submit_report`: a status (diagnosis, abstain or refuse), a summary, one to
+five ranked causes with a confidence, a start and an end, a short reasoning and the evidence, the causes it ruled out
+and why, and what to check on site.
+
+Before the report is accepted, `report.check` verifies, in code:
+
+- **Evidence.** Each item names a ref that exists, a field of that result (`gap_share`, `largest[0].hour`), and the
+  value found there, at the precision written.
+- **Numbers.** Every number in the report's text is found somewhere in this investigation's results: as written,
+  rounded, without its sign, or a share written as a percentage. Dates, times and years are not counted. This is
+  rule R2 of the criteria: 100 % of the numbers in a delivered answer must be traced.
+- **Coherence.** One to five distinct causes, confidences between 0 and 1, highest first, adding up to at most 1; the
+  first cause cites evidence; dates parse and end does not come before start; a refusal says why.
+
+If anything fails, the model gets the list of problems as an error result and one chance to fix them. A report that
+fails twice is not delivered: the case counts as an abstention, and its numbers still count in the evidence metric.
+
+What the guardrail cannot catch: a number written in words, or a true number used to argue a wrong point. In a long
+result many values sit close together, so a number written with little precision is easy to match by chance; the
+evidence list, which ties a value to one field of one result, is the stronger check.
+
+## 6. The other model candidates
+
+The same loop, tools and guardrail serve the comparison candidates of the criteria:
+
+- **C0** gets the request and the site's documents in its first message (refs d1, d2, ...) and only `submit_report`.
+- **C3** gets the output of every data tool, run once on the investigated period (refs m1 to m10), and only
+  `submit_report`. It measures what a single call does with the same measures the agent can ask for.
+- **C4** is the agent without the two document tools; **C5** is the full agent.
+
+C0 and C3 are "one call", plus one repair or reminder turn if needed.
+
+## 7. Traces
+
+Every investigation writes `runs/agent/<run>/traces/<case>.jsonl`: the system prompt and tools once, then every
+response (content with the thinking summaries, stop reason, usage, cost, time), every tool call (input, result or
+error, time), every guardrail verdict, and how it ended. Failures are classified from these files without calling
+the model again (`docs/failures.md`, after the dev runs).
+
+## 8. Running it
+
+```bash
+uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --dry-run
+```
+
+The dry run calls nothing: it sizes each case's first request and its worst-case cost. A paid run needs
+credentials (`ant auth login`, or `ANTHROPIC_API_KEY`) and stops once it has spent `--max-usd`. The test split
+refuses to run without `--final`.
+
+The tests (`tests/agent/test_agent.py`) run the loop against a scripted fake client that returns real SDK message
+objects: an accepted report, a repair, a second rejection, a missing report, a refusal, a trap, a fallback in the
+middle of a reply, the turn limit. CI never calls the API.

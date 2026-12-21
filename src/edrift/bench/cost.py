@@ -9,8 +9,12 @@ Reservations are written to the ledger under a file lock, so parallel processes 
 left open by a crashed process keeps counting: the meter may overstate spending, never understate it.
 
 Prices are per million tokens, from Anthropic's model price table as listed in the claude-api reference (cached
-2026-11-03); re-check them before the first paid run. Where a price is not listed (Haiku 5.5 cache reads), the full
-input price is charged. A model without a price is refused.
+2026-11-03); re-check them before the first paid run. Where a price is not listed (Haiku 5.5 cache reads, the
+fallback models' cache reads), the full input price is charged. A model without a price is refused.
+
+Server-side fallbacks: when a model declines a request for policy reasons, the API can rerun it on another model in
+the same call, billed at that model's prices. A call that may fall back reserves its worst case on both models, and
+settles each attempt the API reports (`usage.iterations`) at its own model's prices.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from __future__ import annotations
 import fcntl
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -43,6 +47,10 @@ PRICES: dict[str, Price] = {
     "claude-sonnet-5-5": Price(input=2.00, output=10.00, cache_read=0.10),
     # Haiku 5.5: $0.10 / $0.50 up to 100K prompt tokens, $0.50 / $2.50 beyond; the higher tier is charged always
     "claude-haiku-5-5": Price(input=0.50, output=2.50, cache_read=0.50),
+    # fallback targets only (Opus 5.5 falls back to Opus 5 or Opus 4.8, Sonnet 5.5 to Sonnet 5)
+    "claude-opus-5": Price(input=5.00, output=25.00, cache_read=5.00),
+    "claude-opus-4-8": Price(input=5.00, output=25.00, cache_read=5.00),
+    "claude-sonnet-5": Price(input=2.00, output=10.00, cache_read=2.00),
 }
 
 
@@ -125,10 +133,17 @@ class CostMeter:
     def reserved(self) -> float:
         return self._totals()[1]
 
-    def reserve(self, model: str, max_input_tokens: int, max_output_tokens: int, label: str) -> Reservation:
-        """Reserve the worst case of a call before making it; raise if it could pass the cap."""
-        p = price_of(model)
-        worst = (max_input_tokens * p.input * CACHE_WRITE_1H + max_output_tokens * p.output) / 1e6
+    def reserve(
+        self, model: str, max_input_tokens: int, max_output_tokens: int, label: str, fallbacks: Sequence[str] = ()
+    ) -> Reservation:
+        """Reserve the worst case of a call before making it; raise if it could pass the cap. With fallbacks, the
+        worst case is the call on `model` plus a rerun on the dearest fallback model."""
+
+        def worst_on(name: str) -> float:
+            p = price_of(name)
+            return (max_input_tokens * p.input * CACHE_WRITE_1H + max_output_tokens * p.output) / 1e6
+
+        worst = worst_on(model) + max((worst_on(f) for f in fallbacks), default=0.0)
         with self._locked():
             spent, reserved = self._totals()
             if spent + reserved + worst > self.cap:
@@ -142,14 +157,31 @@ class CostMeter:
 
     def settle(self, reservation: Reservation, usage: Usage, label: str) -> float:
         """Close a reservation with the real cost of the call. Raises after recording it if the call overran."""
-        usd = cost(reservation.model, usage)
+        return self.settle_parts(reservation, [(reservation.model, usage)], label)
+
+    def settle_parts(self, reservation: Reservation, parts: Sequence[tuple[str, Usage]], label: str) -> float:
+        """Close a reservation with the real cost of each attempt of the call (several when it fell back), each at
+        its own model's prices. Raises after recording it if the call overran."""
+        usd = sum(cost(model, usage) for model, usage in parts)
         overrun = max(0.0, usd - reservation.usd)
         with self._locked():
             entry = {"type": "settle", "id": reservation.id, "model": reservation.model, "label": label, "usd": usd}
-            self._append({**entry, "overrun": overrun, **usage.__dict__})
+            totals = {k: sum(getattr(u, k) for _, u in parts) for k in Usage.__dataclass_fields__}
+            models = [m for m, _ in parts]
+            self._append({**entry, "overrun": overrun, **totals, **({"models": models} if len(parts) > 1 else {})})
         if overrun > 0:
             raise BudgetExceeded(f"{label}: cost {usd:.4f} USD exceeded its reservation by {overrun:.4f}; stop the run")
         return usd
+
+    def settle_unknown(self, reservation: Reservation, reason: str) -> float:
+        """Close a reservation whose call failed after it may have been billed: its worst case counts as spent, so
+        the meter overstates rather than understates."""
+        with self._locked():
+            self._append(
+                {"type": "settle", "id": reservation.id, "model": reservation.model, "label": reason,
+                 "usd": reservation.usd, "overrun": 0.0, "unknown": True}
+            )  # fmt: skip
+        return reservation.usd
 
     def release(self, reservation: Reservation, reason: str) -> None:
         """Close a reservation whose call was not made or failed before any usage."""
