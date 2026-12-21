@@ -15,10 +15,9 @@ working day.
 - weekend_operation: weekends and public holidays run like working days, in part or in full; the gap sits on those \
 days.
 - heating_sensitivity: the load grows faster with cold than it used to (a set point raised, a heating control \
-fault). The extra load follows the degree-days: large on cold days, small on mild ones, and about the same at every \
-hour of a given day.
-- step_change: a lasting rise in proportion to the load, the same percentage at every hour and whatever the \
-weather, so more kWh per hour when the building is busy than when it is idle.
+fault). The extra load follows the degree-days: large on cold days, small on mild ones.
+- step_change: a lasting rise at all hours, busy and idle alike, whatever the weather (new equipment, an \
+extension, a changed use).
 - meter_fault: a reading problem, not a consumption change: stuck values, zeros, a spike, a unit slip.
 - non_routine_event: a real, temporary change in use, such as a closure; not a fault.
 - weather: use rose against the weeks before because it got colder: the expected load rose by about as much as the \

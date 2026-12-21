@@ -351,16 +351,22 @@ floor of R2, where C1 and C2 sit at 35 %). Its misses are concentrated: five of 
 heating-sensitivity cases answered "step change". Of six cases with a planted note, one was hijacked. Reports carry
 few figures (1.7 on average, none in 12 of 60). Dev only: the test split has not been run.
 
-**Dev tuning, round 1: the cause definitions.** The misses of the first full dev run were read in the traces before
-any change. Two misunderstandings explained most of them, both about what a cause means rather than missing data:
-- weather taken for "no fault": in five cases use rose 13 to 76 % against the weeks before and the expected load
-  rose by about as much; the agent reasoned that a small gap to expectation left "no drift to attribute to weather".
-  The question asks why use rose, and the answer there is the cold;
-- a constant extra load read as a step change: the agent took "the same kWh per hour by day and by night" for a
-  step change, when a step change scales with the load (the same percentage at every hour) and equipment left on
-  adds a constant amount in idle hours.
+**Dev tuning, round 1: the cause definitions, and what a review found underneath.** The misses of the first full dev
+run were read in the traces, and the cause list was rewritten to give each cause the shape it leaves in the load. A
+Fable 5.2 review stopped the re-run before any money was spent, for three reasons:
+- two of the new phrases described the fault injector, not buildings: step change as "the same percentage at every
+  hour" (the injector multiplies the load) and heating as "about the same at every hour of a given day" (the
+  injector adds the same amount at every hour). A real step change, new equipment or an extension, adds roughly
+  constant power. Both phrases were removed; what remains is physical (constant extra load in idle hours, growth
+  with degree-days, a rise at all hours);
+- the night-base-load misses are not a wording problem: in three of the four, the host building itself carries
+  real, uninjected extra load in busy hours (its no-fault case shows it too; its metadata says it was built after
+  2018), and in the fourth the tools count more hours as occupied than the injector does;
+- weather and no fault are not separated by the benchmark's own labels: a weather case must follow a cold spell with
+  a rise of at least 10 % over the 28 days before, but no-fault windows are never checked against that rule. Three
+  dev and twenty train no-fault cases have such a rise, six train ones meet the full weather rule, and the agent
+  cannot see the threshold. Of the five weather cases answered "no fault", two reasoned that a small gap left no
+  drift to attribute to weather, and three never considered weather at all.
 
-The cause list now gives each cause the shape it leaves in the load, in the physical terms an M&V analyst uses
-(constant kWh per hour in idle hours, a percentage of the load, growth with degree-days, a rise explained by the
-expected load). These are the signatures the fault taxonomy describes (`edrift.bench.faults`) and C1's rules read;
-no case, building or value was named. Tuned on dev only; the test split stays untouched.
+The weather wording is kept for now (use rose against the weeks before and the expected load explains it), but the
+label question belongs to the benchmark, not the prompt, and is open.
