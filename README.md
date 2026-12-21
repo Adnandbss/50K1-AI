@@ -5,8 +5,10 @@ This project detects energy drifts on metered sites, and (in progress) an agent 
 analysis tools and reports likely causes with their evidence, or says it does not know. A benchmark with known
 answers (faults injected into real hourly data) will measure whether the agent beats rules and classic ML.
 
-**Status: phase 0 of 7 (foundations).** Ingestion, data-quality checks, baselines and drift detection are done
-and tested. The benchmark, the agent and the interface come next. Nothing below is claimed beyond what is tested.
+**Status: phase 1 of 7 (the benchmark).** Ingestion, data-quality checks, baselines and drift detection are done
+and tested. The benchmark's 510 cases are generated (train 300, dev 60, test 150, split by building) with their
+scoring and a hard cost cap; its success criteria are in `docs/criteria.md`, set before any result. The candidates,
+the agent and the interface come next. Nothing below is claimed beyond what is tested.
 
 ## What works today
 
@@ -18,6 +20,8 @@ and tested. The benchmark, the agent and the interface come next. Nothing below 
 | `edrift.baseline.towt` | Time-of-week and temperature model, following LBNL's RMV2.0 (occupied and unoccupied modes); time of week only when there is no weather | tests on synthetic buildings |
 | `edrift.baseline.validate` | CV(RMSE), NMBE, R² against named, sourced criteria (ASHRAE Guideline 14, LBNL guidance) | tests |
 | `edrift.drift.detect` | z-scores against the baseline, drift episodes, reading errors set aside | parity with v1; synthetic tests |
+| `edrift.drift.hourly` | Daily drift episodes against an hourly TOWT reference | used by the benchmark; its sensitivity is a known issue |
+| `edrift.bench` | Fault injection into real data, template context logs, cases and splits, scoring with building-cluster intervals, cost cap | tests on synthetic signals; frozen case files |
 
 **Parity with v1.** The previous version of this project (a single-file HTML dashboard) is the reference: its own
 code is run on the 51 weekly Drammen series and the Python port must reproduce it. It does: same factors, same
@@ -56,7 +60,9 @@ Tests are not affected.
 ```
 src/edrift/data/       loaders, canonical site, quality checks, weekly aggregation
 src/edrift/baseline/   OLS, factor selection, weekly model, TOWT, Guideline 14 metrics
-src/edrift/drift/      drift episodes
+src/edrift/drift/      drift episodes (weekly, and daily from hourly data)
+src/edrift/bench/      faults, context logs, cases, scoring, cost cap
+benchmark/cases/       the generated cases and their fingerprints
 tools/                 parity golden generation, measurements
 docs/decisions.md      what was decided and why
 ```
