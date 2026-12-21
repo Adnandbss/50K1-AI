@@ -55,8 +55,8 @@ compare the agent with strong baselines that use no language model, publish what
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 2.5 of 7. Next: the agent (phase 3), the final run on the test split (4), an MCP server,
-raw-file ingestion and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing
+**Status:** phases 0 to 2.5 of 7, plus raw-file ingestion from phase 5. Next: the agent (phase 3), the final run on
+the test split (4), an MCP server and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing
 here is claimed beyond what is tested.
 
 ## How this was built
@@ -72,12 +72,13 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | Module | What it does | Checked by |
 |---|---|---|
 | `edrift.data` | Loads the Drammen buildings and a steel plant into one validated shape (UTC, kWh); weekly aggregation; quality checks | tests on synthetic files; real data when present |
+| `edrift.data.ingest` | Turns an unknown customer CSV or Excel export into that shape with no manual mapping (separators, decimal marks, dates, clock changes, units, power vs energy, counters, temperature), and reports every assumption it made | exact-value tests on deliberately messy files; two adversarial review rounds |
 | `edrift.baseline` | Weekly regression (parity with v1), TOWT hourly model after LBNL's RMV2.0, fit criteria with sources | parity with v1; synthetic buildings |
 | `edrift.drift` | Drift episodes (weekly, and daily from hourly data) | parity with v1; synthetic tests |
 | `edrift.analysis` | The twelve tools the agent calls, on one meter and its reference | synthetic buildings with injected faults |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T | synthetic signals; frozen case files |
 
-88 tests, ruff and pyright (with pandas-stubs) on every push.
+116 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
