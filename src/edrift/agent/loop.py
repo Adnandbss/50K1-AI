@@ -178,12 +178,15 @@ class Session:
             params["fallbacks"] = "default"
         return params
 
+    def input_estimate(self) -> int:
+        """The input tokens the next call is reserved for: the request's characters over CHARS_PER_TOKEN."""
+        sent = {k: v for k, v in self.params().items() if k != "betas"}
+        return len(json.dumps(dump(sent), default=str)) // CHARS_PER_TOKEN
+
     def call(self, turn: int) -> Any:
         params = self.params()
-        sent = {k: v for k, v in params.items() if k != "betas"}
-        estimate = len(json.dumps(dump(sent), default=str)) // CHARS_PER_TOKEN
         reservation = self.meter.reserve(
-            self.cfg.model, estimate, self.cfg.max_tokens, f"{self.label} turn {turn}", self.fallbacks
+            self.cfg.model, self.input_estimate(), self.cfg.max_tokens, f"{self.label} turn {turn}", self.fallbacks
         )
         started = time.monotonic()
         received = False

@@ -226,10 +226,10 @@ enforces criteria R2 before an answer is delivered. One repair turn, then an abs
 ("1950 kWh" passed), missed numbers with a leading dot or glued to a letter, accepted evidence `0` for any value
 between -0.5 and 0.5, and traced numbers against every result, reading any value as a possible percentage: on real
 dev results, 54 of 99 invented percentages passed. It also rejected correct reports (the site's id, a date written
-04.03.2019). Now: a year is skipped only after a word that says it is one; every other run of digits counts;
-evidence copies its value exactly; numbers are traced against the results the report cites and the request only; a
-percentage matches only a share, a change or a ratio. The chance rate is measured (`tools/measure_tracing.py`): with
-two typical results cited, 6 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
+04.03.2019). The fix: evidence copies its value exactly; numbers are traced against the results the report cites and
+the request only; a percentage matches only a share, a change or a ratio. (Its rule for years, skipped after a word
+that says so, was itself replaced after the second review, below.) The chance rate is measured
+(`tools/measure_tracing.py`): with two typical results cited, 6 % of invented percentages and 4 % of integers pass. Each bypass the review found is now
 a test that must fail.
 
 **A second review, on Fable 5.2, found the regular expressions were still the wrong tool.** Removing "dates" before
@@ -243,6 +243,15 @@ significant figures. Each sentence from the review is a test. The same review fo
 message was settled at its partial usage (now its worst case counts), that the strict schemas used 22 union-typed
 parameters (removed: "no value" is now an empty string, so no limit on unions can bite), and that the run script
 could neither survive a failed case nor resume (both fixed).
+
+**A third review, again on Fable 5.2, found the last date hole and a crash.** "Month D" still swallowed any figure
+from 1 to 31 after a month name ("In January 28 % of the gap sat at night" passed), and a token like "1.234,5" made
+the tokenizer raise, which would have lost a paid case. Now no date, year or constant is exempt when a unit or a
+quantity word follows it, or when it ends another number ("0.12 May"); the separators are parsed defensively; a time
+of day matches only a field that holds one (it matched any number from 0 to 24, and 30 % of invented whole hours
+passed with two results cited). The chance table now covers every form the guardrail reads, round tens and whole
+hours included, and the walkthrough names what it still cannot catch. The run script stops on errors that would
+fail every case, survives a torn answer line, and its dry run computes the reservation exactly as the loop does.
 
 **Criteria addendum 4**, before any model call: the model candidates get the same repair and reminder turns as the
 agent, C3's "summary" is the ten data tools' output, and the evidence metric is reported on every submitted report

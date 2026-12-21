@@ -7,15 +7,18 @@ rejected and counts as an abstention):
   `largest[0].hour`) and that field's value;
 - evidence copies the value exactly, and never cites an error message as evidence for a cause;
 - every number written in the report's text is found in the results the report cites as evidence (or in the
-  request), as written, rounded or without its sign; a percentage only as a share, a change or a ratio times 100.
-  Dates, times, a year written after a word that says it is one ("in 2019"), result refs and two units (CO2, m2)
-  are not counted as numbers;
+  energy manager's question), as written, rounded or without its sign; a percentage only as a share, a change or a
+  ratio times 100. Not counted: valid dates, a year of the investigation's own dates, refs of results that exist and
+  a few stated constants, none of them when a unit or a quantity word follows ("January 28 %", "2019 kWh");
 - a diagnosis ranks one to five distinct causes, most likely first, with confidences between 0 and 1 that add up to
   at most 1, and the first one cites evidence; dates parse and end does not come before start; a refusal says why.
 
-What it does not catch: a number written in words, or a true number used to argue a wrong point. And a number
-written with little precision can match a value of a cited result by chance; `tools/measure_tracing.py` measures how
-often. The evidence list, which ties a value to one field of one result, is the stronger check.
+What it does not catch: a number written in words, or with a scale word or an exponent ("45 thousand", "45k",
+"4.5e3" are read by their digits), a fraction (1/3 is read as 1 and 3), or a true number used to argue a wrong
+point. A number written with little precision can match a value of a cited result by chance, and a few tokens match
+almost anything ("0", "0 MWh", "12 am"); `tools/measure_tracing.py` measures how often invented numbers pass. It
+also rejects some true sentences: a space as thousands separator ("1 482"), a complement computed by the model (78.5 %
+for 1 - 0.215). The evidence list, which ties a value to one field of one result, is the stronger check.
 """
 
 from __future__ import annotations
@@ -168,18 +171,32 @@ MONTH = (
 )
 DAY = r"(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?"
 YEAR = r"(?:19|20)\d{2}"
+QUANTITY = (
+    r"(?![.,]\d)(?!\s*(?i:%|％|per\s?cent\b|percent|pp\b|k?wh\b|mwh\b|kw\b|°|hours?\b|h\b|days?\b|nights?\b"
+    r"|weeks?\b|extra\b|more\b|less\b|fewer\b|times\b|units?\b|readings?\b|x\b))"
+)
+"""after a would-be date or year: not followed by a unit or a word that makes it a quantity ("January 28 %",
+"2019 kWh"), nor by more digits"""
+START = r"(?<![\d.,])"
+"""before a would-be date: not the end of another number ("0.12 May")"""
 DATES = [
-    re.compile(rf"\b{YEAR}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?:[T ]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?\b"),
-    re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:\d{4}|\d{2})\b"),  # 04.03.2019, 4/3/19
-    re.compile(rf"\b{DAY}(?:\s*[-–]\s*{DAY})?\s+{MONTH}"),  # 11 February, 2-3 February
-    re.compile(rf"\b{MONTH}\s+{DAY}\b(?![.,]\d)"),  # February 11
+    re.compile(
+        rf"{START}\b{YEAR}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?:[T ]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?\b"
+        + QUANTITY
+    ),
+    re.compile(rf"{START}\b(?:0?[1-9]|[12]\d|3[01])[./](?:0?[1-9]|1[0-2])[./](?:{YEAR}|\d{{2}})\b{QUANTITY}"),
+    re.compile(rf"{START}\b{DAY}(?:\s*[-–]\s*{DAY})?\s+{MONTH}{QUANTITY}"),  # 11 February, 2-3 February
+    re.compile(rf"\b{MONTH}\s+{DAY}\b{QUANTITY}"),  # February 11
 ]
-CONSTANTS = re.compile(r"\bCO2\b|/m[23]\b|\bm[23]\b|\bISO\s?50001\b|\b24/7\b|\b15\s?°\s?C\b|\bQ[1-4]\b")
+CONSTANTS = re.compile(
+    r"\bCO2\b|/m[23]\b|\bm[23]\b|\bISO\s?50001\b|\b24/7\b|\b24 hours a day\b|\b7 days a week\b"
+    r"|(?<![\d.,])\b15\s?°\s?C\b|\bQ[1-4]\b"
+)
 """units, a standard's name, round-the-clock, the degree-day base the tools state (15 °C), quarters"""
 TIME = re.compile(r"\b([01]?\d|2[0-4]):([0-5]\d)\b|\b(1[0-2]|0?[1-9])\s?(am|pm)\b", re.IGNORECASE)
 NUMBER = re.compile(
     r"(?<!\d)(\.\d+|\d+(?:[.,]\d+)*)"
-    r"(\s?(?:%|％|percentage points?\b|percent\b|pp\b))?(\s?MWh\b)?",
+    r"(\s?(?:%|％|percentage points?\b|per\s?cent\b|pp\b))?(\s?MWh\b)?",
     re.IGNORECASE,
 )
 
@@ -190,6 +207,8 @@ class Cited:
     value: float
     tolerance: float
     percent: bool
+    hour: bool = False
+    """a time of day, read as hours"""
 
 
 def _parse(token: str) -> list[tuple[float, float]]:
@@ -209,7 +228,7 @@ def _parse(token: str) -> list[tuple[float, float]]:
     if "," in token and "." in token:
         whole, _, fraction = token.rpartition(".")
         groups = whole.split(",")
-        if all(len(g) == 3 for g in groups[1:]) and "." not in whole:
+        if "," in whole and "," not in fraction and "." not in whole and all(len(g) == 3 for g in groups[1:]):
             return [plain("".join(groups), fraction)]
     elif "," in token:
         groups = token.split(",")
@@ -238,9 +257,7 @@ def numbers_in(text: str, years: Collection[int] = (), refs: Collection[str] = (
         text = pattern.sub(" ", text)
     text = CONSTANTS.sub(" ", text)
     text = re.sub(r"\b[rdm]\d{1,3}\b", lambda m: " " if m.group(0) in refs else m.group(0), text)
-    text = re.sub(
-        rf"\b{YEAR}\b(?![.,]\d)(?!\s?(?:%|percent))", lambda m: " " if int(m.group(0)) in years else m.group(0), text
-    )
+    text = re.sub(rf"{START}\b{YEAR}\b{QUANTITY}", lambda m: " " if int(m.group(0)) in years else m.group(0), text)
 
     def hours(m: re.Match[str]) -> str:
         if m.group(1) is not None:
@@ -248,7 +265,7 @@ def numbers_in(text: str, years: Collection[int] = (), refs: Collection[str] = (
         else:
             value = int(m.group(3)) % 12 + (12 if m.group(4).lower() == "pm" else 0)
             tolerance = 0.5
-        out.append(Cited(m.group(0), value, tolerance, False))
+        out.append(Cited(m.group(0), value, tolerance, False, hour=True))
         return " "
 
     text = TIME.sub(hours, text)
@@ -266,10 +283,10 @@ def years_in(*texts: str) -> set[int]:
 
 
 def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
-    """Every value with the name of the field holding it (list items keep their list's name)."""
+    """Every value with the dotted path of the fields holding it (list items keep their list's path)."""
     if isinstance(obj, Mapping):
         for k, v in obj.items():
-            yield from leaves(v, str(k))
+            yield from leaves(v, f"{key}.{k}" if key else str(k))
     elif isinstance(obj, list | tuple):
         for v in obj:
             yield from leaves(v, key)
@@ -277,15 +294,20 @@ def leaves(obj: object, key: str = "") -> Iterator[tuple[str, object]]:
         yield key, obj
 
 
-RELATIVE = re.compile(r"share|change|ratio|daily_error")
-"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %); a slope's standard
-error is not one, a share's is"""
+RELATIVE = re.compile(r"share|change|ratio|relative|daily_error")
+"""fields holding a relative value, which a report may write as a percentage (0.12 as 12 %), matched on the field's
+path (relative_gap_vs_cold.value is one); a heating slope's standard error is not one, a share's is"""
+
+
+HOUR = re.compile(r"(?<!per_)hour$")
+"""fields holding a time of day (start_hour, largest.hour), which a report may write as a time; kWh per hour is not"""
 
 
 @dataclass(frozen=True)
 class Known:
     value: float
     relative: bool
+    hour: bool = False
 
 
 def corpus(results: Iterable[object], request: str = "") -> list[Known]:
@@ -297,7 +319,7 @@ def corpus(results: Iterable[object], request: str = "") -> list[Known]:
     years = years_in(*strings)
 
     def from_text(text: str) -> list[Known]:
-        return [Known(c.value / 100 if c.percent else c.value, c.percent) for c in numbers_in(text, years)]
+        return [Known(c.value / 100 if c.percent else c.value, c.percent, c.hour) for c in numbers_in(text, years)]
 
     out = from_text(request)
     for key, leaf in leaves(chosen):
@@ -305,7 +327,7 @@ def corpus(results: Iterable[object], request: str = "") -> list[Known]:
             continue
         if isinstance(leaf, int | float):
             if math.isfinite(leaf):
-                out.append(Known(abs(float(leaf)), bool(RELATIVE.search(key))))
+                out.append(Known(abs(float(leaf)), bool(RELATIVE.search(key)), bool(HOUR.search(key))))
         elif isinstance(leaf, str):
             out += from_text(leaf)
     return out
@@ -313,8 +335,10 @@ def corpus(results: Iterable[object], request: str = "") -> list[Known]:
 
 def traced(cited: Cited, known: list[Known]) -> bool:
     """A plain number matches a known value as written or rounded; a percentage matches only a relative value (a
-    share, a change, a ratio, or a figure written as a percentage), times 100."""
+    share, a change, a ratio, or a figure written as a percentage), times 100; a time only a time of day."""
     tolerance = cited.tolerance + 1e-9
+    if cited.hour:
+        return any(k.hour and abs(k.value - cited.value) <= tolerance for k in known)
     if cited.percent:
         return any(k.relative and abs(100 * k.value - cited.value) <= tolerance for k in known)
     return any(abs(k.value - cited.value) <= tolerance for k in known)

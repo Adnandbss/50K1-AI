@@ -405,7 +405,8 @@ def test_a_diagnosis_ranks_distinct_causes_with_coherent_confidences() -> None:
 REAL = {
     "r1": {"period": "2019-01-31 to 2019-03-01", "reference_period": "2018-01-24 to 2019-01-23", "gap_kwh": 3605.2,
            "gap_share": 0.044, "days_above": 7, "mean_temp_c": -3.1, "start_hour": 7.0, "stop_hour": 17.0,
-           "gap_vs_cold": {"value": 1.4, "standard_error": 0.21}, "overlaps_reference": False},
+           "gap_vs_cold": {"value": 1.4, "standard_error": 0.21}, "overlaps_reference": False,
+           "relative_gap_vs_cold": {"value": 0.052, "standard_error": 0.01}},
     "r2": {"base_kwh_per_hour": 90.3, "unoccupied_gap_share": 0.731},
     "d1": {"date": "2019-02-12 10:00", "source": "operator", "text": "Night shift reports the ventilation in wing "
            "B ran all night."},
@@ -441,6 +442,22 @@ def problems_with(summary: str, evidence: list[dict[str, Any]] = CITE_R1, reques
         "The heating slope rose 21 %.",  # 0.21 is a slope's standard error, not a share
         "The ratio is 0,87 now.",  # a decimal comma
         "It rose by 30 percentage points.",  # a percentage, not the plain 30
+        # what the third review found: a month name followed by a quantity, years and dates used as quantities
+        "In January 28 % of the gap sat at night.",
+        "In February 31 kWh per hour were added at night.",
+        "Since March 15 kWh more per night.",
+        "By Feb 27 extra kWh per hour.",
+        "From January 30 % more on Sundays.",
+        "Compared with December 25 % more.",
+        "In May 5 kWh.",
+        "An excess of 2019 kWh.",
+        "A mean of 3.15 °C.",
+        "It rose 12.10.4500 kWh.",
+        "There were 1999-05 units.",
+        "A share of 0.12 May suggests it.",
+        "It used 1.234,5 kWh.",  # crashed the tokenizer
+        "It ran at 3:00 every night.",  # a time, but no result names that hour
+        "It used 12 per cent more.",  # per cent is a percent sign
     ],
 )
 def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
@@ -458,6 +475,9 @@ def test_invented_or_uncited_numbers_are_rejected(invented: str) -> None:
         "On 2-3 February the gap was about 3,600 kWh, or 3.6 MWh.",
         "It runs 24/7 from 7 am to 5 pm, below 15 °C, as ISO 50001 asks.",
         "Occupied hours start at 07:00 and stop at 17:00.",
+        # the third review's true sentences
+        "On February 11 the load rose, 24 hours a day, 7 days a week.",
+        "The gap is 4.4 per cent, and it grows by 5 % per degree-day.",  # relative_gap_vs_cold.value
     ],
 )
 def test_correct_reports_are_not_rejected(fine: str) -> None:

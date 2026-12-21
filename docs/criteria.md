@@ -207,7 +207,9 @@ the candidates of the table and the evidence floor of R2 are implemented, where 
   on every submitted report, delivered or not (numbers traced over numbers written), with the number of reports
   rejected once and rejected twice.
 - **The guardrail's chance rate is reported with it**: the share of invented numbers that would pass against typical
-  cited results (`tools/measure_tracing.py`). On 20 dev cases, with compare_period and gap_by_hour cited: 6 % of whole
-  percentages, 4 % of integers up to 500, 11 % of one-decimal values.
-- This addendum was revised before the branch was merged, after a second review of the guardrail; no model had been
-  called.
+  cited results, for every form of number it reads (`tools/measure_tracing.py`; the full table is in
+  `docs/agent_walkthrough.md`). On 20 dev cases, with compare_period and gap_by_hour cited: 6 % of whole
+  percentages, 14 % of round-ten percentages, 4 % of integers up to 500, 11 % of one-decimal values, 23 % of whole
+  hours (the hours gap_by_hour names).
+- This addendum was revised before the branch was merged, after the second and third reviews of the guardrail; no
+  model had been called.

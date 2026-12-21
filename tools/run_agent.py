@@ -4,7 +4,7 @@
     uv run python tools/run_agent.py --candidate c5 --model claude-haiku-5-5 --cases 5 --max-usd 1
 
 --dry-run calls nothing: it builds each case's first request and prints its size and what the meter will reserve
-for the first call (the same estimate and worst case the loop uses), to size a run before paying for it. A paid run
+for the first call (computed exactly as the loop computes it), to size a run before paying for it. A paid run
 needs credentials (`ant auth login`, or ANTHROPIC_API_KEY); it stops before a case once this run has spent --max-usd,
 and every call still goes through the ledger's 100 USD cap. The dev split is the default; the test split is for the
 final evaluation (phase 4) and needs --final.
@@ -27,12 +27,11 @@ from typing import cast, get_args
 
 import anthropic
 
-from edrift.agent import prompts
-from edrift.agent.loop import CHARS_PER_TOKEN, FALLBACKS, AgentConfig, Effort
-from edrift.agent.report import SUBMIT_TOOL
-from edrift.agent.tools import Toolbox
-from edrift.bench.candidates.llm import NAMES, Kind, documents_material, measures_material, run_case
-from edrift.bench.cases import Case, Host, host, materialize
+from edrift.agent.loop import FALLBACKS, AgentConfig, Effort, Session
+from edrift.agent.trace import Trace
+from edrift.bench.answer import Answer
+from edrift.bench.candidates.llm import NAMES, Kind, run_case, setup
+from edrift.bench.cases import Case, CaseData, Host, host, materialize
 from edrift.bench.cost import BudgetExceeded, CostMeter, price_of, worst_case
 from edrift.bench.score import score_all, summary
 
@@ -44,18 +43,13 @@ def load(split: str) -> list[Case]:
     return [Case.model_validate_json(line) for line in lines]
 
 
-def first_request_chars(kind: Kind, case: Case, data: object) -> int:
-    from edrift.bench.cases import CaseData
-
-    assert isinstance(data, CaseData)
-    if kind in ("c4", "c5"):
-        tools = [s.param() for s in Toolbox(data, documents=kind == "c5").specs] + [SUBMIT_TOOL]
-        system, request = prompts.agent_system(kind == "c5"), case.request.question
-    else:
-        tools = [SUBMIT_TOOL]
-        material = documents_material(data) if kind == "c0" else measures_material(data)
-        system, request = prompts.one_call_system(kind), prompts.material_request(case.request.question, material)
-    return len(json.dumps(tools)) + len(system) + len(request)
+def first_reservation(kind: Kind, case: Case, data: CaseData, cfg: AgentConfig) -> tuple[int, float]:
+    """The input estimate and the reservation of a case's first call, computed exactly as the loop computes them."""
+    s = setup(kind, case, data, cfg)
+    session = Session(cast(anthropic.Anthropic, None), s.cfg, s.system, s.tools, cast(CostMeter, None), Trace(None), "")
+    session.add_user(s.request)
+    tokens = session.input_estimate()
+    return tokens, worst_case(s.cfg.model, tokens, s.cfg.max_tokens, session.fallbacks)
 
 
 def main() -> None:
@@ -93,21 +87,31 @@ def main() -> None:
         fallbacks = FALLBACKS.get(args.model, ())
         for case in cases:
             data = materialize(case, hosts.setdefault(case.building, host(case.building)))
-            tokens = first_request_chars(kind, case, data) // CHARS_PER_TOKEN
-            reserved = worst_case(args.model, tokens, cfg.max_tokens, fallbacks)
+            tokens, reserved = first_reservation(kind, case, data, cfg)
             print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,} tokens; the meter reserves "
                   f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
+    if args.resume and args.overwrite:
+        sys.exit("--resume and --overwrite contradict each other: choose one")
     answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
     answered: set[str] = set()
     if answers_file.is_file() and answers_file.read_text().strip():
         if args.overwrite:
             answers_file.write_text("", encoding="utf-8")
         elif args.resume:
-            answered = {json.loads(line)["case_id"] for line in answers_file.read_text().splitlines() if line}
+            kept = []
+            for line in answers_file.read_text().splitlines():
+                try:
+                    kept.append(Answer.model_validate_json(line))
+                except ValueError:  # a line torn by an interruption: its case is run again
+                    continue
+            answers_file.write_text("".join(a.model_dump_json() + "\n" for a in kept), encoding="utf-8")
+            answered = {a.case_id for a in kept}
         else:
             sys.exit(f"run {run} already has answers: add --resume to finish it, or --overwrite to start again")
+    if errors_file.is_file() and (args.resume or args.overwrite):
+        errors_file.unlink()  # the cases that failed are run again; any failure is written anew
     cases = [c for c in cases if c.case_id not in answered]
     client = anthropic.Anthropic(max_retries=4)
     meter = CostMeter()
@@ -123,6 +127,9 @@ def main() -> None:
             answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
         except BudgetExceeded as e:
             print(f"stopping: {e}")
+            break
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
+            print(f"stopping: {type(e).__name__}: {e} (every case would fail the same way)")
             break
         except Exception as e:  # recorded, and rerun by --resume
             with errors_file.open("a", encoding="utf-8") as f:
