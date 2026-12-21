@@ -14,6 +14,7 @@ dependencies = [
     "pandas>=3",
     "pandera>=0.37.1",
     "pydantic>=2",
+    "python-calamine>=0.11.0",
     "scikit-learn>=1.10.0",
     "statsmodels>=0.15.0",
 ]
@@ -24,6 +25,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "openpyxl>=3.1.5",
     "pandas-stubs>=3.1.2.261202",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
