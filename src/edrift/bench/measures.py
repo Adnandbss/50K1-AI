@@ -54,6 +54,8 @@ class Dating(NamedTuple):
     days_off: float
     """median distance between the stated start and the true one, in days"""
     within_3_days: int
+    period_within_3_days: int
+    """how many would be, had the first day of the requested period been given instead: what costs no skill"""
 
 
 def dating(cases: Sequence[Case], answers: Sequence[Answer], scores: pd.DataFrame) -> Dating:
@@ -61,14 +63,29 @@ def dating(cases: Sequence[Case], answers: Sequence[Answer], scores: pd.DataFram
     by_id = {a.case_id: a for a in answers}
     right = set(scores.loc[scores["top1"].astype(bool), "case_id"])
     named = [c for c in cases if c.expected in FAULTS and c.case_id in right]
-    off = []
+    off, first_day = [], []
     for c in named:
         start = by_id[c.case_id].hypotheses[0].start
         if start is not None:
             off.append(abs((start - c.fault.start).total_seconds()) / 86400)
+            first_day.append(
+                abs((pd.Timestamp(c.request.period_start, tz=start.tzinfo) - c.fault.start).total_seconds()) / 86400
+            )
     dated = scores.dropna(subset=["iou"])
     iou = cluster_bootstrap(dated, lambda d: float(d["iou"].astype(float).mean())) if len(dated) else None
-    return Dating(len(named), len(off), iou, float(np.median(off)) if off else float("nan"), sum(d <= 3 for d in off))
+    return Dating(
+        len(named), len(off), iou, float(np.median(off)) if off else float("nan"),
+        sum(d <= 3 for d in off), sum(d <= 3 for d in first_day),
+    )  # fmt: skip
+
+
+def yardstick(sorted_scores: pd.DataFrame, below: float = float("inf")) -> dict[bool, tuple[int, int]]:
+    """The expectation written in addendum 11: right answers and cases among the faults that change consumption (under
+    `below` of energy), when the report cites the model's daily error (True) and when it does not (False)."""
+    faults = sorted_scores[sorted_scores["expected"].isin(FAULTS) & (sorted_scores["expected"] != "meter_fault")]
+    faults = faults[(faults["effect_share"].abs() < below) & faults["daily_error_cited"].notna()]
+    cited = faults["daily_error_cited"].astype(bool)
+    return {c: (int(faults.loc[cited == c, "top1"].sum()), int((cited == c).sum())) for c in (True, False)}
 
 
 def by_tool_calls(scores: pd.DataFrame) -> pd.DataFrame:

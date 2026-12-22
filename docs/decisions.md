@@ -644,8 +644,11 @@ with the expected one.
   judgement for each case, which would be made knowing the scores. The kinds now follow from the answer and the truth alone; what
   might explain a miss is a separate list of facts a program can read in the trace, counted on right answers too.
 - **Two ideas were tested on the 48 consumption faults, one held.** Citing the daily error goes with missing the fault (6 of 13 right,
-  against 31 of 35). A large drift of the building's own does not (7 of 10, against 30 of 38), so it is not among the facts.
+  against 31 of 35). A large drift of the building's own does not (7 of 9, against 30 of 39), so it is not among the facts.
 - **On dev, stated confidence errs low above 70 %**: 41 of 42 right where 81 % was said on average. Rightly named faults overlap the true
-  window by 88 % [83, 93], and start 1.3 days off (median). Dev is the easier split, and the prompt was written on it.
+  window by 88 % [83, 93], and start 1.3 days off (median; 22 of 33 within 3 days, where the first day of the period would give 13). Dev is the easier split, and the prompt was written on it.
 - **`tools/score_runs.py` is untouched**: one script gives the verdict, another describes.
+- **A Fable 5.2 review recomputed every figure.** One did not come out: the share of cases with a large drift of their own used the
+  fault's size over the requested period, not the one in the case files; it now uses the case files. The review also asked that the tool
+  print the one expectation of addendum 11, and that train runs be readable, so that no figure of `docs/failures.md` needs a private script.
 - **Charts are written as SVG by hand**, 100 lines, rather than adding a plotting library for two figures.

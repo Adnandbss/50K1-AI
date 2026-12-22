@@ -17,7 +17,7 @@ from edrift.bench.cases import Case, ContextTruth, Request
 from edrift.bench.charts import Point, cost_chart, reliability_chart
 from edrift.bench.failures import KINDS, MEANING, facts, kind_of_miss
 from edrift.bench.faults import EXPLAINED, FAULTS, FaultSpec
-from edrift.bench.measures import breakdown, by_tool_calls, dating, reliability, with_sizes
+from edrift.bench.measures import breakdown, by_tool_calls, dating, reliability, with_sizes, yardstick
 from edrift.bench.score import Interval, calibration, score_all, score_case
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,7 +95,7 @@ def a_trace(tmp_path: Path, summary: str, episodes: list[dict[str, str]], tools:
         report(summary),
     ]
     path = tmp_path / "c0.jsonl"
-    path.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+    path.write_text("\n".join(map(json.dumps, events)) + '\n{"event": "to', encoding="utf-8")  # torn at the end
     return path
 
 
@@ -143,6 +143,7 @@ def test_dating_counts_only_rightly_named_faults() -> None:
     cases, answers, scores = some_scores()
     found = dating(cases, answers, scores)
     assert (found.named, found.dated, found.days_off, found.within_3_days) == (3, 2, 3.5, 1)
+    assert found.period_within_3_days == 2  # the fault starts on 4 November, the period on the 1st
     assert found.iou is not None and found.iou.estimate == pytest.approx((25 / 27 + 27 / 32) / 2)
     nobody = [says("weather", name=c.case_id) for c in cases]
     assert dating(cases, nobody, score_all(cases, nobody)).iou is None
@@ -156,6 +157,20 @@ def test_groups_hold_every_case_once() -> None:
     rows = breakdown(sized, "size")
     assert rows["n"].sum() == 4 and breakdown(sized, "expected")["top1"].tolist() == [0.75]
     assert breakdown(sized, "expected")["false_cause"].isna().all()  # no explained case here
+
+
+def test_the_expectation_counts_only_faults_that_change_consumption() -> None:
+    rows = [
+        ("step_change", 0.04, True, False),
+        ("step_change", 0.2, True, True),
+        ("weather", 0.0, True, False),
+        ("night_baseload", 0.03, False, True),
+        ("meter_fault", 0.0, True, False),
+        ("step_change", 0.1, None, True),
+    ]
+    table = pd.DataFrame(rows, columns=["expected", "effect_share", "daily_error_cited", "top1"])
+    assert yardstick(table) == {True: (1, 2), False: (1, 1)}
+    assert yardstick(table, 0.05) == {True: (0, 1), False: (1, 1)}
 
 
 def test_the_charts_are_valid_and_show_every_candidate() -> None:
@@ -202,3 +217,13 @@ def test_the_tool_waits_for_the_verdict_then_reports_every_candidate(
     out = tmp_path / "runs" / "measures_test"
     assert {f.name for f in out.iterdir()} == {"breakdown.csv", "cases.csv", "cost.svg", "reliability.svg"}
     assert len(pd.read_csv(out / "cases.csv")) == 5 * len(ids)
+
+    train = (ROOT / "benchmark" / "cases" / "train.jsonl").read_text().splitlines()[:9]
+    (tmp_path / "benchmark" / "cases" / "train.jsonl").write_text("\n".join(train))
+    ids = [Case.model_validate_json(line).case_id for line in train[:7]]
+    folder = tmp_path / "runs" / "agent" / "check"
+    folder.mkdir()
+    (folder / "answers.jsonl").write_text("\n".join(says("step_change", name=i).model_dump_json() for i in ids))
+    monkeypatch.setattr(sys, "argv", ["measure_runs.py", "train", "--run", "c5_opus=check"])
+    tool.main()
+    assert "7 train cases (a trial" in capsys.readouterr().out

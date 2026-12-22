@@ -7,6 +7,8 @@ facts below are code (`edrift.bench.failures`), so the test run's misses will be
 **What was read**: the 92 answers of the frozen agent (C5, Opus 5.5) on the present cases: 60 dev cases, and 32 train cases picked
 to be hard (the last check of addendum 7: 16 small faults, 16 quiet cases). It missed 16: 7 and 9. Shares below describe this mix,
 not a score. The case numbers let anyone with the traces check each reading.
+The counts are the sum of `tools/measure_runs.py dev --run c5_opus=c5_opus_medium_dev_final` and
+`... train --run c5_opus=c5_opus_medium_check2`, and of the `cases.csv` each one writes.
 
 ## The kinds of miss
 
@@ -20,14 +22,14 @@ One per miss, by rule, in this order.
 | False alarm | no fault, and one was put first | 1 | A visit for nothing |
 | Wrong harmless cause | weather, a closure and no fault taken for one another | 4 | Little: no fault either way |
 | **Fault missed** | a fault, and weather or no fault was put first | **6** | The waste goes on |
-| **Fault misnamed** | a fault, and another one, or a one-off event, was put first | **5** | A visit that looks for the wrong thing |
+| **Fault misnamed** | a fault, and another one, or a one-off event, was put first | **5** | A visit that looks for the wrong thing, or none |
 
-Earlier versions did give up (Haiku, once in five) and follow a planted note (Sonnet, once in six). Neither happened here.
+Earlier versions did give up (Haiku, once in five) and follow a planted note (Sonnet, once in six). Neither happened here, on 10 cases with a planted note and 2 traps: too few to say it cannot.
 
 ## What the misses have in common
 
 **It looked in the right place, then read it wrongly.** The tool that tests the injected fault was called in all 11 missed or misnamed
-faults. The right cause was in every one of the 16 reports: second or third in 7, ruled out in 9. More tool calls would not have helped.
+faults. The right cause was in every one of the 16 reports: second or third in 7, ruled out in 9. What failed is the reading, not the choice of tools.
 
 **It takes the wrong yardstick.** Reports often clear a gap because it is "well inside the model's normal daily error". That error is the scatter of
 *one day*; a gap that lasts six weeks is not measured by it. On the 48 faults that change consumption:
@@ -37,7 +39,8 @@ faults. The right cause was in every one of the 16 reports: second or third in 7
 | All 48 | 6 of 13 right | 31 of 35 right |
 | The 24 under 5 % of energy | 3 of 9 right | 13 of 15 right |
 
-This is an association, not proof: the phrase may come after the decision to see nothing. It was also noticed in these
+This is an association, not proof, on few cases (cited: 5 of 8 right on dev, 1 of 5 on train), and a looser reading of the reports, any
+"daily" comparison, weakens it (9 of 17 against 28 of 31). The phrase may come after the decision to see nothing. It was noticed in these
 same misses, so the test run is its first fair check. The agent is not wrong to be careful, either: before the windows were chosen
 quiet, buildings drifted by more than 5 % on their own in 37 % of the cases. What separates a small fault from that is its shape
 (which hours, which days), not its total.
@@ -48,11 +51,14 @@ below that 18 out of 30: a low confidence is a useful signal, a high one does no
 
 **Night base load is the weak spot**: 5 right of 10. In `dev-005` and `dev-018` the building's own drift added 10 to 12 kWh per hour
 to working hours, on top of the fault injected at night, so the tools showed a rise at every hour and "step change" was a fair reading.
-Beyond these two, a large drift of the building's own does not explain the misses: 7 of 10 right with one at least half the size
-of the fault, 30 of 38 without.
+Beyond these two, a large drift of the building's own does not explain the misses: 7 of 9 right when it is at least half the size of
+the fault, 30 of 39 when not (`background_share` against `effect_share` in the case files).
 
-**Documents help when they say something**: 23 of 24 right when one states the cause, 22 of 27 when one hints at it, 31 of 41 when none
-is relevant.
+**It does best when a document says something**: 23 of 24 right when one states the cause, 22 of 27 when one hints at it, 31 of 41 when none
+is relevant. The hard train cases weigh more on the last two groups.
+
+**Dates are good, not remarkable.** On dev, 22 of 33 starts were within 3 days of the truth. Always giving the first day of the requested
+period would have made 13.
 
 ## The 16 cases
 

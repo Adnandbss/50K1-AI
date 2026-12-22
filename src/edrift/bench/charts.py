@@ -34,7 +34,7 @@ def _page(width: float, height: float, title: str, body: Sequence[str]) -> str:
 def reliability_chart(bands: Mapping[str, Sequence[Band]], title: str) -> str:
     """One panel per candidate. On the dashed line, a stated confidence is right as often as it says; below it, the
     candidate is overconfident. The number of cases is written by each point: few cases, little weight."""
-    side, gap, top = 220.0, 60.0, 80.0
+    side, gap, top = 220.0, 60.0, 100.0
     body = []
     for k, (name, rows) in enumerate(bands.items()):
         x0, y0 = 60 + k * (side + gap), top + side
@@ -42,7 +42,7 @@ def reliability_chart(bands: Mapping[str, Sequence[Band]], title: str) -> str:
         def at(p: float, y: float, x0: float = x0, y0: float = y0) -> tuple[float, float]:
             return x0 + p * side, y0 - y * side
 
-        body.append(_text(x0, top - 14, name, 13, INK))
+        body.append(_text(x0, top - 26, name, 13, INK))
         for t in (0.0, 0.25, 0.5, 0.75, 1.0):
             body.append(_line(x0, at(0, t)[1], x0 + side, at(0, t)[1]))
             body.append(_text(at(t, 0)[0], y0 + 16, f"{t:.0%}", 11, anchor="middle"))
@@ -55,9 +55,9 @@ def reliability_chart(bands: Mapping[str, Sequence[Band]], title: str) -> str:
                 f"<circle cx='{x:.1f}' cy='{y:.1f}' r='4.5' fill='{BLUE}' stroke='{PAPER}' stroke-width='2'>"
                 f"<title>{b.cases} cases, said {b.confidence:.0%}, right {b.right:.0%}</title></circle>"
             )
-            body.append(_text(x, y + (18 if b.right > 0.9 else -10), str(b.cases), 11, INK, "middle"))
+            body.append(_text(x, y + (18 if b.right < b.confidence else -9), str(b.cases), 11, INK, "middle"))
         body.append(_text(x0 + side / 2, y0 + 36, "stated confidence", 12, anchor="middle"))
-    body.append(_text(20, top - 32, "share right, by stated confidence; the numbers count the cases", 12))
+    body.append(_text(20, 48, "share right, by stated confidence; the numbers count the cases", 12))
     return _page(max(440, 60 + len(bands) * (side + gap)), top + side + 56, title, body)
 
 

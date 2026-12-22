@@ -4,6 +4,9 @@ size, and the two charts. It reads the same answers as tools/score_runs.py, deci
 
     uv run python tools/measure_runs.py test
     uv run python tools/measure_runs.py dev --run c5_opus=c5_opus_medium_dev_final
+    uv run python tools/measure_runs.py train --run c5_opus=c5_opus_medium_check2
+
+On train, only the cases that every named run answered, and no baseline: they learned from train.
 
 Run it after tools/score_runs.py. Like it, it refuses the test split until C5 and C0 on Opus are complete, and leaves
 out any other unfinished run. Tables and charts go to runs/measures_<split>/.
@@ -24,8 +27,8 @@ from edrift.bench import final
 from edrift.bench.answer import Answer
 from edrift.bench.cases import Case
 from edrift.bench.charts import Point, cost_chart, reliability_chart
-from edrift.bench.failures import KINDS, MEANING, facts, kind_of_miss
-from edrift.bench.measures import breakdown, by_tool_calls, dating, reliability, with_sizes
+from edrift.bench.failures import KINDS, MEANING, SMALL, facts, kind_of_miss
+from edrift.bench.measures import breakdown, by_tool_calls, dating, reliability, with_sizes, yardstick
 from edrift.bench.score import Interval, score_all, summary
 
 FACTS = ("small_fault", "detector_silent", "daily_error_cited", "test_not_run", "ruled_out")
@@ -61,14 +64,16 @@ def share(rows: pd.DataFrame, fact: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("split", choices=["dev", "test"])
-    parser.add_argument("--run", action="append", default=[], metavar="CANDIDATE=NAME", help="dev only")
+    parser.add_argument("split", choices=["train", "dev", "test"])
+    parser.add_argument("--run", action="append", default=[], metavar="CANDIDATE=NAME", help="not on test")
     args = parser.parse_args()
     if args.split == "test" and args.run:
         parser.error("on the test split the runs are fixed: no option is allowed")
     names = dict(r.split("=", 1) for r in args.run)
     if unknown := set(names) - set(CANDIDATES):
         parser.error(f"unknown candidate: {', '.join(sorted(unknown))}; known: {', '.join(CANDIDATES)}")
+    if args.split == "train" and not names:
+        parser.error("on train, name at least one --run")
     file = ROOT / "benchmark" / "cases" / f"{args.split}.jsonl"
     cases = [Case.model_validate_json(line) for line in file.read_text().splitlines()]
     if args.split == "test":
@@ -78,9 +83,16 @@ def main() -> None:
         if why := final.stale_features(ROOT / "runs" / "features.csv"):
             sys.exit(why)
     answers = {c: run_answers(n) for c, n in names.items()}
+    if args.split == "train":
+        shared = set.intersection(*({a.case_id for a in found} for found in answers.values()))
+        cases = [c for c in cases if c.case_id in shared]
+        answers = {c: [a for a in found if a.case_id in shared] for c, found in answers.items()}
+        if not cases:
+            sys.exit("no train case was answered by every named run")
     text = "c2t_gbdt_text" if args.split == "test" else "c2t_gbdt_text_train_only"
     for c, f in (("c1", "c1_rules"), ("c2", "c2_gbdt"), ("c2t", text)):
-        answers[c] = final.read_answers([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
+        if args.split != "train":
+            answers[c] = final.read_answers([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
     scores = {c: with_sizes(score_all(cases, a)) for c, a in answers.items()}
     with ProcessPoolExecutor(6) as pool:
         heads = dict(zip(scores, pool.map(summary, scores.values()), strict=True))
@@ -98,6 +110,10 @@ def main() -> None:
         print(f"\n{c}: facts among the misses, then among the right answers")
         for fact in FACTS:
             print(f"  {fact}: {share(s[missed], fact)}, {share(s[~missed], fact)}")
+        for size, below in (("all", float("inf")), ("under 5 %", SMALL)):
+            cited, not_cited = (f"{r} of {n}" for r, n in yardstick(s, below).values())
+            print(f"  faults that change consumption, {size}: right {cited} when the daily error is cited, "
+                  f"{not_cited} when not")  # fmt: skip
         listed = s[missed & s["top3"]]
         print(f"  right cause second or third: {len(listed)} of {int(missed.sum())} misses")
         for row in s[missed].to_dict("records"):
@@ -110,7 +126,8 @@ def main() -> None:
         if d.dated:
             assert d.iou is not None
             print(f"  {c}: {d.dated} of {d.named} dated; overlap with the true window {pct(d.iou)}; "
-                  f"start off by {d.days_off:.1f} days (median), {d.within_3_days} within 3 days")  # fmt: skip
+                  f"start off by {d.days_off:.1f} days (median), {d.within_3_days} within 3 days "
+                  f"(the first day of the requested period: {d.period_within_3_days})")  # fmt: skip
         else:
             print(f"  {c}: none of {d.named} dated")
     print("\nStated confidence against share right")
