@@ -320,7 +320,8 @@ def working_hours_moved(h: Host, period_start: date, period_end: date) -> bool:
 
 
 def label_holds(cause: str, effect: float, rise: float, b: Background) -> bool:
-    """Whether a window supports the label it is about to get (criteria, addendum 6)."""
+    """Whether a window supports the label it is about to get (criteria, addendum 6).
+    Hours that moved are tested apart, by `working_hours_moved` (addendum 8)."""
     if not b.quiet:
         return False
     if cause == "weather":

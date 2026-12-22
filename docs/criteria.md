@@ -301,7 +301,8 @@ dev `1bc469b23904…`, test `e57d7551abdf…`.
   (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on 15 flagged cases (was 24), too
   few for a narrow interval.
 - *The baselines rise*, on the 60 dev cases: C1 67 % top-1 (was 58), C2 77 % (was 67), C2T train-only 65 % (was 57).
-  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev. The test
+  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev (withdrawn in
+  addendum 8). The test
   cases use 21 of the split's 22 buildings, one of them never being quiet enough, and are less evenly spread (one
   building hosts 17 cases, was 11 at most), so intervals widen.
 - *Superseded above*: in the known limits, that weaker real drifts stay in, and the count of strong anomalies, now 1
@@ -373,13 +374,46 @@ dev ones. The limits of addendum 6 on what this proves apply more strongly: clea
 
 - *Leak audit, on test*: 19 % top-1 from the form of a case, 42 % from the documents' words, 50 % from both; 63 % on the
   82 cases whose documents explain the cause, 16 % on the others. The start month alone still tells weather from no
-  fault, in 74 of the 87 train and dev cases (80 before). The detector flags 33 % of the no-fault test cases and 40 % of
+  fault, in 76 of the 87 train and dev cases (80 before, by the same best rule on the month). The detector flags 33 % of the no-fault test cases and 40 % of
   the weather ones, 13 in all for the triage rate. No weather or no-fault test case holds a strong anomaly.
 - *C2 is no better than before on buildings it has not seen*: 66 % top-1 [59, 74] on train with each building left out in
-  turn (`tools/cross_validate.py`), as with the cases of addendum 6. The rule did not make the cases easier for it.
-- *Dev flatters C2.* On the 60 dev cases it now scores 88 % [80, 100], C1 77 %, C2T train-only 73 %. That is 22 points
-  above what it does on train buildings: dev has 8 buildings, and they suit it. **The "about 77 %" and "about 87 %" given
+  turn (`tools/cross_validate.py`), as with the cases of addendum 6. With its
+  present measures, the cases did not get easier for it.
+- *Dev is easier than train.* On the 60 dev cases C2 now scores 88 % [80, 100], C1 77 %, C2T train-only 73 %. On train
+  buildings C2 gets 66 %, and C1, whose rules are fixed, 65 %: both lose 12 to 22 points, so it is the split. **The "about 77 %" and "about 87 %" given
   so far as the agent's bar were read off dev and are withdrawn.** The best estimate of the bar on the test split is C2's
-  score on unseen buildings plus 10 points, about 76 %, with wide uncertainty. R1 itself is unchanged: it compares the
+  score on unseen buildings plus 10 points: about 76 to 80 %, since C2 trained on every train building should do a
+  little better than with one left out. It could be anywhere from 70 to 85 %. R1 itself is unchanged: it compares the
   candidates on the same test cases.
 - `benchmark/tuning_check.json` now holds the 32 train cases of the last check, picked by the rule of addendum 7.
+
+**Known limits, written after an independent review and before the last check is run.** The rules above are left as they were
+committed; these points correct or complete them.
+
+- *Real changes remain.* Rule 6 sees a change of hours when it starts, not once the weeks before have it too, and rule 7
+  is a limit, not a test for change. The rise at building 6407 behind the third false alarm is still in `train-003` and
+  `train-044`, whose last weeks are 10 to 15 % above expectation; both are in the last check. Building 6432, behind the two
+  others, still hosts cases once its earlier start is a few weeks old, `train-085` in the check among them.
+- *How many.* Of the 87 weather and no-fault cases of train and dev, 28 still show a start or stop an hour or more away
+  from the reference year, which is what the agent's tool compares with (40 before), and 27 have a full week more than
+  10 % off (34 before). Rule 6's own count went from 20 to 0, but that is by construction. By eye, the reviewer put the
+  cases with a clear change an agent could rightly report at about a third. False causes will be overstated for any
+  candidate that looks at such patterns.
+- *The last check is not a fresh sample.* 16 of its 32 cases are identical to cases of the first check. On those, the same
+  prompt put the right cause first on 4 of 9 small faults (a tenth was not answered) and a fault first on none of the 6
+  quiet cases.
+- *The limits were chosen knowing the three failed windows*, which the two rules together reject. Addendum 6 could say
+  its thresholds were not chosen from the agent's results; this one cannot.
+- *Two cues hold by construction.* On the data a candidate sees, no weather or no-fault case of train and dev has hours
+  that moved in the sense of rule 6, against 34 of 43 schedule shifts; none has a full week over 15 % off, against 151
+  of the 259 other cases. **No prompt may state the thresholds of this addendum either.** The agent can ask its schedule tool
+  about any period; C1 and C2 only get the comparison with the reference year. So here the new rules can favour the
+  agent. Given both measures, C2 goes from 66 to 72 % on unseen train buildings, and from 33 to 22 % of faults named on
+  quiet cases (measured once, outside the repository). Whether C2 gets them is decided before the test split is run.
+- *Rule 7 judges full weeks only*: a last week with fewer than 120 known hours is skipped, and 32 train and test cases end
+  on such a tail more than 15 % off, mostly around public holidays. Rule 6 sets no least number of days: in two test
+  cases the year-ago hours rest on one usable day.
+- *Figures.* "About three quarters" and "7 of the 9 dev buildings" come from 530 windows sampled at random before the rule
+  was written. Of the 346 train and dev cases themselves, traps aside, 218 passed (63 %) and 128 were redrawn.
+- *If the last check fails*, the prompt that comes back is the one of commit `9afac75`. No dev run follows, so the agent
+  would then reach the test split without a dev score on these cases.

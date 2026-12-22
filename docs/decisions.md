@@ -514,11 +514,16 @@ and nothing in the benchmark changes after this.
 
 **Which rule.** Three were measured on train and dev before one was written. "The hours differ from the reference year" rejects
 buildings whose winter hours differ every winter. "They differ from the same weeks a year earlier" flags 36 % of the
-windows: a start read in whole hours jumps by one easily. Asking for a difference from both last year and the weeks just
-before flags 16 %, among them the building of two of the false alarms. A limit of 15 % on any one week catches the
-third.
+windows sampled at random (219 of 606): a start read in whole hours jumps by one easily. Asking for a difference from both last year and the weeks just
+before flags 16 % (84 of 530), among them the windows of two of the false alarms. A limit of 15 % on any one week
+rejects the third window.
+
+**What it does not do.** The review found that rejecting a window is not removing the change. The rise behind the third alarm is
+still in two redrawn cases, just under the limit, and 28 of the 87 quiet train and dev cases still show hours that
+differ from the reference year (40 before). The labels are cleaner, not clean. The rules also create two cues the
+agent can read and C2 cannot. Both points were written into the criteria before the check, not after its result.
 
 **The bar was read off the wrong split.** C2 rose to 88 % on dev, which would have put the agent's bar at 98 %. Scored on train
-with each building left out in turn, C2 gets 66 %, on these cases as on the previous ones. Dev has 8 buildings and
-they happen to suit it. The figures of 77 and 87 % quoted earlier for the agent's bar had the same flaw; about 76 % is
-the honest estimate. It also means the agent's own dev scores say less than they seemed to.
+with each building left out in turn, C2 gets 66 %, on these cases as on the previous ones. C1, whose rules
+are fixed, falls from 77 to 65 % in the same way: dev is the easier split. The figures of 77 and 87 % quoted earlier for the agent's bar had the same flaw; about
+76 to 80 % is the honest estimate, and it is a wide one. It also means the agent's own dev scores say less than they seemed to.

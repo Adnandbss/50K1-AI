@@ -45,6 +45,7 @@ compare the agent with strong baselines that use no language model, publish what
   fault, and 23 of 51 "no fault" cases met part of the definition of a weather case. A later check on train cases found
   buildings whose working hours had really changed. The rules were tightened twice and every case regenerated
   (criteria, addenda 6 and 8), the second time after a check the agent had failed, which stays on record.
+  Some real changes remain; the criteria say how many.
 - **The baselines to beat, on the 60 dev cases:**
 
   | Candidate | Sees | Top-1 | Top-3 | False causes |
@@ -53,11 +54,11 @@ compare the agent with strong baselines that use no language model, publish what
   | C2 gradient boosting | meter data | 88 % | 97 % | 15 % |
   | C2T, train-only variant | meter data and documents | 73 % | 95 % | 35 % |
 
-  These 60 cases sit on 8 buildings that suit C2: on train buildings it has not seen, it is right on 66 %. The agent
-  will need C2's score on the test split plus 10 points, so about 76 % (C2T or C0 may set it higher).
-  C2T multiplies C2's probabilities by those of a naive Bayes on the documents. Each split uses its own phrasing, so a text model learned on train alone is at chance on dev; for
-  the test run it learns from train and dev, where it reads unseen phrasing (42 % top-1 on words alone in the audit),
-  and its test score cannot be previewed on dev.
+  Dev is the easier split: on train buildings it has not seen, C2 is right on 66 %, and C1 on 65 %. The agent will need
+  C2's score on the test split plus 10 points, so roughly 76 to 80 % (C2T or C0 may set it higher).
+  C2T multiplies C2's probabilities by those of a naive Bayes on the documents. Each split uses its own phrasing, so a
+  text model learned on train alone is at chance on dev; for the test run it learns from train and dev, where it reads
+  unseen phrasing (42 % top-1 on words alone in the audit), and its test score cannot be previewed on dev.
 - **Twelve analysis tools** (drifts, period comparison, profiles, where the gap sits by hour and day type, base load,
   schedule, weather sensitivity, meter checks, metadata, document search), each tested on a synthetic building with
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
