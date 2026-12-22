@@ -417,3 +417,23 @@ committed; these points correct or complete them.
   was written. Of the 346 train and dev cases themselves, traps aside, 218 passed (63 %) and 128 were redrawn.
 - *If the last check fails*, the prompt that comes back is the one of commit `9afac75`. No dev run follows, so the agent
   would then reach the test split without a dev score on these cases.
+
+## Addendum 9 (2026-12-21): C2 gets the two measures behind addendum 8's rules
+
+Decided by the owner before the last check, before any agent run on these cases and before any use of the test split.
+
+**Why.** Addendum 8 made two things true by construction: no quiet case has working hours that moved, or a full week more
+than 15 % off. The agent can find both with its tools; C2 could not see either. A win for the agent could then have come
+from a clue its rival was denied.
+
+**What changes.** C2 gets two more measures, computed on the data every candidate sees by the same code as the label rules:
+
+- whether the working hours moved, by the test of rule 6 (yes or no);
+- the largest gap over one full week of the period, whichever its sign, as in rule 7.
+
+C2T, built on C2's trees, gets them too. C2's settings do not change, and the two measures stay whatever they do to its
+score. An outside measurement had already shown that they help it (66 to 72 % on unseen train buildings), so this
+raises the bar, knowingly.
+
+**What does not.** C1 keeps its rules. The agent's tools, its prompt, the cases and the labels are untouched. C3 reads the
+output of the agent's tools and so does not get the two measures; R1 does not ask to beat C3. R1 and R2 are unchanged.
