@@ -55,7 +55,7 @@ def reliability_chart(bands: Mapping[str, Sequence[Band]], title: str) -> str:
                 f"<circle cx='{x:.1f}' cy='{y:.1f}' r='4.5' fill='{BLUE}' stroke='{PAPER}' stroke-width='2'>"
                 f"<title>{b.cases} cases, said {b.confidence:.0%}, right {b.right:.0%}</title></circle>"
             )
-            body.append(_text(x, y + (18 if b.right < b.confidence else -9), str(b.cases), 11, INK, "middle"))
+            body.append(_text(x, y + (18 if 0.1 < b.right < b.confidence else -9), str(b.cases), 11, INK, "middle"))
         body.append(_text(x0 + side / 2, y0 + 36, "stated confidence", 12, anchor="middle"))
     body.append(_text(20, 48, "share right, by stated confidence; the numbers count the cases", 12))
     return _page(max(440, 60 + len(bands) * (side + gap)), top + side + 56, title, body)

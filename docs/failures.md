@@ -9,6 +9,7 @@ to be hard (the last check of addendum 7: 16 small faults, 16 quiet cases). It m
 not a score. The case numbers let anyone with the traces check each reading.
 The counts are the sum of `tools/measure_runs.py dev --run c5_opus=c5_opus_medium_dev_final` and
 `... train --run c5_opus=c5_opus_medium_check2`, and of the `cases.csv` each one writes.
+Three figures were computed apart: the looser reading of the reports, and the two on the building's own drift.
 
 ## The kinds of miss
 
@@ -39,8 +40,8 @@ faults. The right cause was in every one of the 16 reports: second or third in 7
 | All 48 | 6 of 13 right | 31 of 35 right |
 | The 24 under 5 % of energy | 3 of 9 right | 13 of 15 right |
 
-This is an association, not proof, on few cases (cited: 5 of 8 right on dev, 1 of 5 on train), and a looser reading of the reports, any
-"daily" comparison, weakens it (9 of 17 against 28 of 31). The phrase may come after the decision to see nothing. It was noticed in these
+This is an association, not proof, on few cases (cited: 5 of 8 right on dev, 1 of 5 on train), and counting "normal variation"
+as well weakens it (9 of 17 against 28 of 31). The phrase may come after the decision to see nothing. It was noticed in these
 same misses, so the test run is its first fair check. The agent is not wrong to be careful, either: before the windows were chosen
 quiet, buildings drifted by more than 5 % on their own in 37 % of the cases. What separates a small fault from that is its shape
 (which hours, which days), not its total.

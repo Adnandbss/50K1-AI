@@ -1,7 +1,7 @@
 """The measures docs/criteria.md asks to report and `tools/score_runs.py` does not print. None decides anything.
 
 Fixed before any test answer existed (criteria, addendum 11): the ten confidence bands are those of the calibration
-error, and the groups of tool calls were chosen on dev.
+error, and the groups of tool calls were chosen on train and dev.
 """
 
 from __future__ import annotations
@@ -18,7 +18,9 @@ from edrift.bench.faults import FAULTS
 from edrift.bench.score import Interval, cluster_bootstrap
 
 BANDS = 10
-TOOL_CALLS = {"up to 8": (0, 8), "9 or 10": (9, 10), "11 or 12": (11, 12), "13 or more": (13, 10**6)}
+LOCAL = "Europe/Oslo"
+"""the time zone of every building of the benchmark"""
+TOOL_CALLS = {"up to 8": (1, 8), "9 or 10": (9, 10), "11 or 12": (11, 12), "13 or more": (13, 10**6)}
 
 
 class Band(NamedTuple):
@@ -69,7 +71,7 @@ def dating(cases: Sequence[Case], answers: Sequence[Answer], scores: pd.DataFram
         if start is not None:
             off.append(abs((start - c.fault.start).total_seconds()) / 86400)
             first_day.append(
-                abs((pd.Timestamp(c.request.period_start, tz=start.tzinfo) - c.fault.start).total_seconds()) / 86400
+                abs((pd.Timestamp(c.request.period_start, tz=LOCAL) - c.fault.start).total_seconds()) / 86400
             )
     dated = scores.dropna(subset=["iou"])
     iou = cluster_bootstrap(dated, lambda d: float(d["iou"].astype(float).mean())) if len(dated) else None
@@ -89,7 +91,8 @@ def yardstick(sorted_scores: pd.DataFrame, below: float = float("inf")) -> dict[
 
 
 def by_tool_calls(scores: pd.DataFrame) -> pd.DataFrame:
-    """Right answers by number of tool calls. Not an effect of calling more tools: harder cases take more of them."""
+    """Right answers by number of tool calls. Not an effect of calling more tools: harder cases take more of them.
+    An answer that called none is in no group: a run lost to the service, or a candidate without tools."""
     rows = []
     for name, (low, high) in TOOL_CALLS.items():
         group = scores[scores["tool_calls"].between(low, high)]

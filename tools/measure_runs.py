@@ -34,8 +34,12 @@ from edrift.bench.score import Interval, score_all, summary
 FACTS = ("small_fault", "detector_silent", "daily_error_cited", "test_not_run", "ruled_out")
 
 
-def trace_of(name: str, case_id: str) -> Path | None:
-    """The trace of the answer that counts: the first part of the run that answered the case."""
+def trace_of(name: str, answer: Answer) -> Path | None:
+    """The trace of the answer that counts: the first part of the run that answered the case. None for an answer lost to
+    three service failures: the trace left there is that of an attempt cut short."""
+    case_id = answer.case_id
+    if answer == Answer(case_id=case_id, status="abstain"):
+        return None
     for folder in parts(name):
         if case_id in final.answered([folder]):
             return folder / "traces" / f"{case_id}.jsonl"
@@ -50,7 +54,7 @@ def sort_answers(cases: list[Case], answers: list[Answer], scores: pd.DataFrame,
             "case_id": c.case_id,
             "first_cause": by_id[c.case_id].top or by_id[c.case_id].status,
             "kind": kind_of_miss(c, by_id[c.case_id]),
-            **asdict(facts(c, trace_of(name, c.case_id) if name else None)),
+            **asdict(facts(c, trace_of(name, by_id[c.case_id]) if name else None)),
         }
         for c in cases
     ]
@@ -90,9 +94,11 @@ def main() -> None:
         if not cases:
             sys.exit("no train case was answered by every named run")
     text = "c2t_gbdt_text" if args.split == "test" else "c2t_gbdt_text_train_only"
-    for c, f in (("c1", "c1_rules"), ("c2", "c2_gbdt"), ("c2t", text)):
-        if args.split != "train":
-            answers[c] = final.read_answers([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
+    files = {} if args.split == "train" else {"c1": "c1_rules", "c2": "c2_gbdt", "c2t": text}
+    if args.split == "test":
+        files["c2t_train_only"] = "c2t_gbdt_text_train_only"
+    for c, f in files.items():
+        answers[c] = final.read_answers([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
     scores = {c: with_sizes(score_all(cases, a)) for c, a in answers.items()}
     with ProcessPoolExecutor(6) as pool:
         heads = dict(zip(scores, pool.map(summary, scores.values()), strict=True))

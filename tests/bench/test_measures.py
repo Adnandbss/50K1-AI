@@ -26,7 +26,7 @@ CAUSES = (*FAULTS, *EXPLAINED)
 
 
 def a_case(expected: str, poison: str | None = None, effect: float = 0.1, name: str = "c0") -> Case:
-    request = Request(site_id="s", meter="electricity", period_start=date(2019, 11, 1), period_end=date(2019, 11, 30),
+    request = Request(site_id="s", meter="electricity", period_start=date(2019, 11, 2), period_end=date(2019, 11, 30),
                       freeze=datetime(2019, 12, 1, tzinfo=UTC), question="?")  # fmt: skip
     truth = ContextTruth.model_validate(
         {"regime": "decoys", "poisoned_index": 0 if poison else None, "poison_target": poison}
@@ -105,7 +105,7 @@ def test_the_facts_are_read_from_the_last_report_and_the_tools(tmp_path: Path) -
     found = facts(case, a_trace(tmp_path, "within the normal daily error", before))
     assert found.small_fault and found.detector_silent and found.daily_error_cited
     assert found.test_not_run and found.ruled_out
-    found = facts(case, a_trace(tmp_path, "a rise", [{"start": "2019-10-01", "end": "2019-11-01"}], ("gap_by_hour",)))
+    found = facts(case, a_trace(tmp_path, "a rise", [{"start": "2019-10-01", "end": "2019-11-02"}], ("gap_by_hour",)))
     assert (found.detector_silent, found.daily_error_cited, found.test_not_run) == (False, False, False)
     quiet = facts(a_case("weather", effect=0.0), a_trace(tmp_path, "", []))
     assert (quiet.small_fault, quiet.test_not_run, quiet.ruled_out) == (None, None, False)
@@ -143,7 +143,7 @@ def test_dating_counts_only_rightly_named_faults() -> None:
     cases, answers, scores = some_scores()
     found = dating(cases, answers, scores)
     assert (found.named, found.dated, found.days_off, found.within_3_days) == (3, 2, 3.5, 1)
-    assert found.period_within_3_days == 2  # the fault starts on 4 November, the period on the 1st
+    assert found.period_within_3_days == 2  # the fault starts on 4 November, the period on the 2nd
     assert found.iou is not None and found.iou.estimate == pytest.approx((25 / 27 + 27 / 32) / 2)
     nobody = [says("weather", name=c.case_id) for c in cases]
     assert dating(cases, nobody, score_all(cases, nobody)).iou is None
@@ -153,6 +153,8 @@ def test_groups_hold_every_case_once() -> None:
     _, _, scores = some_scores()
     groups = by_tool_calls(scores)
     assert groups["cases"].tolist() == [2, 1, 0, 1] and groups["right"].tolist() == [2, 0, 0, 1]
+    lost = scores.assign(tool_calls=0)
+    assert by_tool_calls(lost)["cases"].sum() == 0
     sized = with_sizes(scores)
     rows = breakdown(sized, "size")
     assert rows["n"].sum() == 4 and breakdown(sized, "expected")["top1"].tolist() == [0.75]
@@ -209,14 +211,16 @@ def test_the_tool_waits_for_the_verdict_then_reports_every_candidate(
     for folder in folders:
         folder.mkdir(parents=True)
         (folder / "answers.jsonl").write_text(answers)
-    for name in ("c1_rules", "c2_gbdt", "c2t_gbdt_text"):
+    for name in ("c1_rules", "c2_gbdt", "c2t_gbdt_text", "c2t_gbdt_text_train_only"):
         (tmp_path / "runs" / f"answers_{name}_test.jsonl").write_text(answers)
+    lost = Answer(case_id=ids[0], status="abstain")
+    assert tool.trace_of("test_c5_opus", lost) is None and tool.trace_of("test_c5_opus", says("weather", name=ids[0]))
     tool.main()
     said = capsys.readouterr().out
     assert "UNFINISHED, left out: c4_opus, 12 answers missing" in said and "c5_opus: facts among the misses" in said
     out = tmp_path / "runs" / "measures_test"
     assert {f.name for f in out.iterdir()} == {"breakdown.csv", "cases.csv", "cost.svg", "reliability.svg"}
-    assert len(pd.read_csv(out / "cases.csv")) == 5 * len(ids)
+    assert len(pd.read_csv(out / "cases.csv")) == 6 * len(ids)
 
     train = (ROOT / "benchmark" / "cases" / "train.jsonl").read_text().splitlines()[:9]
     (tmp_path / "benchmark" / "cases" / "train.jsonl").write_text("\n".join(train))

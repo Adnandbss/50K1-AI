@@ -565,18 +565,21 @@ takes no option, and refuses to run until C5 and C0 on Opus are complete.
 
 - **Failures** (`edrift.bench.failures`): every miss, a wrong first cause, gets one kind by rule: gave up, hijacked, trap answered,
   false alarm, wrong harmless cause, fault missed, fault misnamed. They were drawn from the agent's 16 misses on train and dev
-  (`docs/failures.md`), and are applied to every candidate. An answer lost to three service failures counts as "gave up"; the scorer names it.
+  (`docs/failures.md`), and are applied to every candidate. An answer lost to three service failures counts as "gave up", with no
+  facts; the scorer names it.
 - **Five facts** are counted among the misses *and* among the right answers: the fault is under 5 % of energy; the detector showed
   nothing in the period; the report cites the model's daily error; the tool that tests the injected fault gave no result; the right
-  cause was ruled out. One expectation is written down: faults that change consumption are found less often when the report cites the daily error
-  (on train and dev, 6 of 13 against 31 of 35). "Cites" means the words "daily error", "daily model error", "daily variation" or "daily
-  scatter" in the last report; other models may word it otherwise. The tool prints these two counts, also for faults under 5 %.
+  cause was ruled out.
+- **One expectation**: C5 on Opus finds a lower share of the faults that change consumption when its report cites the daily error than
+  when it does not (on train and dev, 6 of 13 against 31 of 35). "Cites" means the word "daily", then "error", "variation" or "scatter",
+  with or without "model" between them, in the last report. The tool prints both counts, also for faults under 5 %, and they are
+  reported whatever they are; with few cited cases, the comparison will be called weak.
 - **Reliability**: stated confidence against share right, in the ten bands of the calibration error, with the cases in each.
 - **Dating**: the window IoU, over rightly named faults that were given a start, with how many were. Added to it: the median distance
-  between the stated and the true start, in days, how many are within 3 days, and how many would
-  be if the first day of the requested period were always given.
-- **Tool calls**: top-1 for up to 8, 9 or 10, 11 or 12, and 13 or more calls, groups chosen on train and dev. Harder cases take more calls, so this is not the effect of
-  calling more.
+  between the stated and the true start, in days, how many are within 3 days, and how many would be if the first day of the requested
+  period were always given.
+- **Tool calls**: top-1 for 1 to 8, 9 or 10, 11 or 12, and 13 or more calls, groups chosen on train and dev. An answer that called no
+  tool is in no group. Harder cases take more calls, so this is not the effect of calling more.
 - **Breakdowns**: every metric by cause, by documents and by thirds of the fault's size, in a table.
 - **Accuracy and cost**: one chart, every candidate, with intervals. Only one effort setting (medium) was ever run, so there is no
   comparison of settings.

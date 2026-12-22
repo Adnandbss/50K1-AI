@@ -650,5 +650,6 @@ with the expected one.
 - **`tools/score_runs.py` is untouched**: one script gives the verdict, another describes.
 - **A Fable 5.2 review recomputed every figure.** One did not come out: the share of cases with a large drift of their own used the
   fault's size over the requested period, not the one in the case files; it now uses the case files. The review also asked that the tool
-  print the one expectation of addendum 11, and that train runs be readable, so that no figure of `docs/failures.md` needs a private script.
+  print the one expectation of addendum 11, and that train runs be readable, so that the counts of `docs/failures.md` can be reproduced. A second one
+  had answers without a tool call taken out of the tool-call groups, before a lost answer could land in "up to 8" on test.
 - **Charts are written as SVG by hand**, 100 lines, rather than adding a plotting library for two figures.
