@@ -629,3 +629,9 @@ the agent, its tools and the benchmark are called, not changed, and adding the S
 - *Figures in a file's name could be repeated in a report as if they had been measured*, a note with an unquoted comma lost its end, and
   a file without temperature gave occupied and idle figures that meant nothing. The name is no longer in the question, such notes
   are refused with their line, and the missing split is stated.
+
+**First trial in a real host** (Claude Code, Opus 5.5, the invented office, 2026-12-21): the right cause, and 32 numbers out of 32
+traced. One comparison misled: night load "up 71 %", against the average of the whole reference year (33.42 kWh per hour), when the
+weather of the period called for 39.61, a rise of 44 %. The report check cannot see this: the number is a true result, only the wrong
+one to quote. The tools are frozen, so the server now says, in the two tools that return both figures and in how to report, to compare
+with the expected one.

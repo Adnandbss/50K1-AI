@@ -95,7 +95,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-264 tests, ruff and pyright (with pandas-stubs) on every push.
+265 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 

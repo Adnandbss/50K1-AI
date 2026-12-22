@@ -25,7 +25,7 @@ from mcp import Client, StdioServerParameters
 from edrift.agent.tools import DATA_TOOLS, NAMES
 from edrift.bench.cost import CostMeter
 from edrift.data.site import Site, SiteMeta
-from edrift.mcp.desk import Desk, hourly, read_notes
+from edrift.mcp.desk import EXPECTED, Desk, hourly, read_notes
 from edrift.mcp.server import INSTRUCTIONS, PaidAgent, build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -210,6 +210,20 @@ def flat(node: Any, path: str = "") -> dict[str, float]:
         items = node.items() if isinstance(node, dict) else enumerate(node)
         return {k: v for key, child in items for k, v in flat(child, f"{path}.{key}").items()}
     return {path: float(node)} if isinstance(node, int | float) else {}
+
+
+def test_the_host_is_told_which_figure_allows_for_the_season() -> None:
+    async def scenario(call: Call, client: Client) -> None:
+        told = {t.name for t in (await client.list_tools()).tools if EXPECTED in (t.description or "")}
+        opened = await call("load_file", **OPEN)
+        assert EXPECTED in opened["how_to_report"]
+        for name in DATA_TOOLS:  # every tool that gives a load both ways, and no other
+            result = (await call(name, investigation="i1"))["result"]
+            keys = {k.rsplit(".", 1)[-1] for k in flat(result)}
+            both = any(k.startswith("reference_") and k.replace("reference_", "expected_", 1) in keys for k in keys)
+            assert both == (name in told), name
+
+    talk(scenario)
 
 
 @pytest.mark.parametrize("zone", ["Europe/Oslo", "Asia/Kolkata", "Asia/Kathmandu", "America/St_Johns"])
