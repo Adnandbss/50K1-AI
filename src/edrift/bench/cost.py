@@ -143,7 +143,9 @@ def check_signed_in(client: Anthropic) -> None:
     try:
         client.credentials()
     except (AnthropicError, OSError, ValueError, httpx2.HTTPError) as e:
-        raise NotSignedIn(f"the stored Anthropic sign-in does not work ({type(e).__name__}): {how}") from e
+        raise NotSignedIn(
+            f"the stored Anthropic sign-in could not be used ({type(e).__name__}): check the connection, or {how}"
+        ) from e
 
 
 class CostMeter:

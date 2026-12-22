@@ -212,14 +212,18 @@ def flat(node: Any, path: str = "") -> dict[str, float]:
     return {path: float(node)} if isinstance(node, int | float) else {}
 
 
-def test_an_hour_with_a_missing_quarter_is_missing() -> None:
-    index = pd.date_range("2025-01-01 18:30", periods=16, freq="15min", tz="UTC")  # midnight in India
-    energy = pd.DataFrame({"kWh": [1.0] * 5 + [np.nan] + [1.0] * 10}, index=index)
+@pytest.mark.parametrize("zone", ["Europe/Oslo", "Asia/Kolkata", "Asia/Kathmandu", "America/St_Johns"])
+def test_quarters_are_summed_by_the_clock_hour_of_the_site(zone: str) -> None:
+    index = pd.date_range("2025-03-01", "2025-04-10", freq="15min", tz=zone, inclusive="left").tz_convert("UTC")
+    energy = pd.DataFrame({"kWh": np.random.default_rng(4).uniform(1, 9, len(index))}, index=index)
+    energy.iloc[5] = np.nan  # in the second hour
     weather = pd.DataFrame({"temp_c": 10.0}, index=index)
-    meta = SiteMeta(site_id="x", source="test", local_tz="Asia/Kolkata", primary_meters={"electricity": "kWh"})
+    meta = SiteMeta(site_id="x", source="test", local_tz=zone, primary_meters={"electricity": "kWh"})
     site = hourly(Site(meta=meta, energy=energy, weather=weather, interval=pd.Timedelta("15min")))
-    assert [t.hour for t in site.local_index()] == [0, 1, 2, 3] and {t.minute for t in site.local_index()} == {0}
-    assert site.energy["kWh"].fillna(-1).tolist() == [4, -1, 4, 4]
+    assert {t.minute for t in site.local_index()} == {0} and site.local_index()[0].hour == 0
+    by_hand = energy["kWh"].to_numpy().reshape(-1, 4).sum(axis=1)  # the file starts at local midnight
+    assert np.isnan(by_hand[1]) and np.isfinite(by_hand).sum() == len(by_hand) - 1
+    np.testing.assert_allclose(site.energy["kWh"], by_hand)
 
 
 def test_without_a_temperature_the_split_by_occupancy_is_called_off(tmp_path: Path) -> None:

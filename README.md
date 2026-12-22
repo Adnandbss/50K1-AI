@@ -95,7 +95,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-261 tests, ruff and pyright (with pandas-stubs) on every push.
+264 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
@@ -173,7 +173,8 @@ What to know before using it:
 **Running the agent itself** is off by default, because it costs money. Add `--paid` after `edrift-mcp`, and sign in with `ant auth
 login` (or set `ANTHROPIC_API_KEY` where the client starts; never write a key in `.mcp.json`, which is committed). An `investigate`
 tool then sends the file's figures and the notes to the Anthropic API. It costs about 0.10 USD a time; no new call starts once the
-session has spent 1 USD (`--max-usd` changes it), so only the last call can pass the limit, by about 2.70 USD at the very worst. A
+session has spent 1 USD (`--max-usd` changes it), so only the last call can pass the limit. A call usually costs
+a few cents; its theoretical worst is about 2.70 USD, more if the notes file is very long. A
 trace of each run, with those figures and notes, stays on your computer in `runs/mcp/`.
 
 ## Layout

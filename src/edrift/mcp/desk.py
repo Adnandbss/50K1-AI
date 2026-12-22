@@ -207,6 +207,7 @@ class Desk:
                 "dropped_as_duplicates": found.rows_duplicate,
                 "dropped_as_conflicting": found.rows_conflicting,
                 "missing_intervals": found.intervals_missing,
+                "hours_without_a_value": int(ws.load.isna().sum()),
             },
             "assumptions": assumptions,
             "warnings": found.warnings,
@@ -225,7 +226,7 @@ def hourly(site: Site) -> Site:
     if rest:
         raise ToolError(f"readings every {site.interval} do not add up to hours")
     first = site.local_index()[0]
-    past = (first.tz_localize(None) - first.tz_convert("UTC").tz_localize(None)) % HOUR  # e.g. 30 min in India
+    past = (first.tz_convert("UTC").tz_localize(None) - first.tz_localize(None)) % HOUR  # 15 min in Nepal (+5:45)
     slots = {"rule": "h", "offset": past, "origin": "epoch"}
     energy = site.energy.resample(**slots).sum(min_count=int(per_hour))
     weather = site.weather.resample(**slots).mean()

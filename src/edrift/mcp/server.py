@@ -177,6 +177,8 @@ def main() -> None:
     parser.add_argument("--paid", action="store_true", help=paid)
     parser.add_argument("--max-usd", type=float, default=1.0, help=limit)
     args = parser.parse_args()
+    if not 0 < args.max_usd < float("inf"):  # nan would mean no limit
+        parser.error("--max-usd must be a positive amount")
     logging.basicConfig(level=logging.WARNING)  # to stderr: stdout carries the protocol
     anyio.run(serve, build(PaidAgent(args.max_usd) if args.paid else None))
 
