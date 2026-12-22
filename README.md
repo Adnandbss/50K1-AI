@@ -64,11 +64,12 @@ compare the agent with strong baselines that use no language model, publish what
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and its tuning on dev is ending.
-On earlier versions of the dev cases it was right on 77 % with Claude Sonnet 5.5 and 65 % with Claude Opus 5.5, the
-model the decision rests on; it has not run on the final cases. Nothing has been run on the test split. Next: one last
-check and dev run, the final run (4), an MCP server and a demo page (5), the write-up (6), and a test with practising
-energy managers (7). Nothing here is claimed beyond what is tested.
+**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and its tuning on dev is
+ending. On earlier versions of the dev cases it was right on 77 % with Claude Sonnet 5.5 and 65 % with Claude Opus
+5.5, the model the decision rests on. It has passed its last tuning check, on 32 train cases of the final version, and
+its prompt no longer changes. Nothing has been run on the test split. Next: one last dev run, the final run (4), an
+MCP server and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is
+claimed beyond what is tested.
 
 ## How this was built
 

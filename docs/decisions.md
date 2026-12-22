@@ -538,3 +538,28 @@ care in reading as a narrow win.
 
 **One function, two uses.** `working_hours_moved` and `worst_week` (`edrift.bench.cases`) now serve both the label rules and
 C2's measures, so the two cannot drift apart. The cases were regenerated after the move and came out identical.
+
+## The last tuning check: passed, and by how much
+
+| Opus 5.5, medium effort, 32 train cases | First check (failed) | Last check (passed) | Mark |
+|---|---|---|---|
+| Right cause first, small faults | 9 of 14 answered | 10 of 16 | 8 |
+| A fault first, quiet cases | 3 of 16 | 1 of 16 | at most 2 |
+
+**The prompt is the same in both.** Only the cases changed (16 of the 32 stayed), so this is not progress of the agent. On the 15 cases both checks
+answered, 3 answers changed from one run to the next, all on small faults: 4 were right, then 6. The first check was
+missed by a single case, which is within that noise; so is much of the gap between the two. The agent is run once per case on the test split too; the repeats
+planned there (pass^3 on 50 cases) are what will measure it.
+
+**The limit written before the run is what happened.** The one false alarm is `train-003`, building 6407, whose real rise from
+25 March 2019 the criteria name as still in the cases. The agent dates it to that day. It saw the same rise in `train-044`
+and called it a closure or other one-off event, which the rule does not count as a fault, and in `train-086`, where it
+preferred it to the small injected schedule shift. Counting `train-044` as a false alarm would give 2 of 16, still a pass.
+
+**Where it is weak.** Schedule shifts: 7 of 8. The other small faults: 3 of 8. Three of those five misses were answered "no
+fault" because the total gap is small, which is just what the prompt warns about.
+
+**Against C2 on the same cases**, trained without the building it is judged on: 8 of 16 and 4 of 16, so 20 right in all
+against the agent's 23. Too few cases to call a difference.
+
+2.93 USD (0.092 per case, median 37 s, 10 tool calls). The ledger stands at 16.12 USD.

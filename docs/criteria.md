@@ -453,3 +453,8 @@ and 65 % with Opus 5.5, so R1 may well not be met. The result is published eithe
 rebuild them from several tool calls and may not be told the limits. On train and dev, 191 of the 259 other cases carry at
 least one of the two clues and no quiet case does. On a real building nothing guarantees that a quiet month looks this
 quiet, so C2's margin here says less about real use than its score suggests.
+
+**Result of the last check (2026-12-21, commit `7d89701`): passed.** All 32 cases were answered. The right cause was ranked first
+on 10 of the 16 small faults (8 needed), and a fault on 1 of the 16 quiet cases (2 allowed). The prompt does not change any
+more. Next come the last full dev run and the freeze (addendum 7). What the pass does and does not say is in
+`docs/decisions.md`.
