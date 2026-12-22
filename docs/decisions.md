@@ -662,8 +662,14 @@ Addendum 12, with `edrift.bench.judge`, `claude_code` and `sheet`, and `tools/ju
   bar for quoting the model alone is written before either has scored one.
 - **On the Claude plan, through Claude Code.** The owner asked for the plan's included usage rather than API credit. That suits the judge, one
   text in and five scores out. It does not suit the agent, whose loop, tools and settings are what the benchmark measures.
-- **The plan is checked before the first call.** The first trial of the MCP server was billed to API credit without a word, because Claude Code
-  had fallen back on another sign-in. Here only a short list of environment variables is passed on, so no key can win over the plan,
-  and `claude auth status` must name one. What cannot be seen from here: whether extra usage is turned on, which bills calls past the
-  plan's limits.
+- **Not billed by surprise.** The first trial of the MCP server was billed to API credit without a word, because Claude Code had fallen
+  back on another sign-in. So the call gets a short list of environment variables and an empty folder where that other sign-in would be;
+  `claude auth status` must name a plan before every call; and the call's own record must say that no API key was used. That record comes
+  with the reply, so one call could be billed before the run stops, not more.
+- **What stays outside our control**: usage credits, which bill calls past the plan's limits if they are turned on. Claude Code warns when a
+  limit is near, and the run stops there unless the warning says that credits are off. It is documented, not yet seen to work.
 - **A local page as scoring sheet**, rather than a spreadsheet: the levels sit next to each report, and nothing leaves the computer.
+
+What the independent review changed, before anything was scored: the sign-in was checked once per command; the model had a guide the owner
+did not see; "would you act on it?" could be read in two ways; a report that finds no fault lost points for proposing no check; six
+reports scored alike were enough to trust the model; a torn line stopped everything.

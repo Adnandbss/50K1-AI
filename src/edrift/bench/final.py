@@ -121,7 +121,7 @@ def counted(folders: Sequence[Path], case_id: str) -> int:
     return sum(f.counted for f in failures(folders) if f.case_id == case_id)
 
 
-def _append(file: Path, line: str) -> None:
+def append_line(file: Path, line: str) -> None:
     """One more line, on a line of its own even if the last one was torn."""
     whole = not file.is_file() or not (held := file.read_bytes()) or held.endswith(b"\n")
     with file.open("a", encoding="utf-8") as f:
@@ -167,14 +167,14 @@ class FinalRun:
             if answer.case_id in answered(self.folders()):
                 self.say(f"{answer.case_id}: another part answered it meanwhile; the first answer stands")
                 return False
-            _append(self.folder / "answers.jsonl", answer.model_dump_json())
+            append_line(self.folder / "answers.jsonl", answer.model_dump_json())
             return True
 
     def fail(self, case_id: str, error: str, *, counts: bool, now: datetime) -> None:
         """Write the failure down; the third that counts makes the case an abstention."""
         row = {"case_id": case_id, "at": now.isoformat(), "counted": counts, "error": error}
         with self._locked():
-            _append(self.folder / "failures.jsonl", json.dumps(row))
+            append_line(self.folder / "failures.jsonl", json.dumps(row))
         if counted(self.folders(), case_id) >= ATTEMPTS and self.record(Answer(case_id=case_id, status="abstain")):
             self.say(f"{case_id}: {ATTEMPTS} counted failures, it counts as an abstention")
 

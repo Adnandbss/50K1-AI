@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from html import escape
 
 from edrift.agent.prompts import CAUSES
-from edrift.bench.judge import KEYS, RUBRIC, Cause, Judged
+from edrift.bench.judge import GUIDE, KEYS, RUBRIC, Cause, Judged
 
 STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
@@ -26,7 +26,8 @@ article{scroll-margin-top:70px;background:#fff;border:1px solid #d8dde3;border-r
 article.done{border-left:5px solid #2a6fbb}.why{margin:4px 0}.muted,details{color:#59636e;font-size:14px}
 details ul{overflow-wrap:anywhere}
 fieldset{border:0;border-top:1px solid #e4e7eb;margin:12px 0 0;padding:12px 0 0}
-legend{font-weight:600;padding:0;float:left;width:100%}fieldset p{clear:both}
+legend{font-weight:600;padding:0;float:left;width:100%}
+legend span{display:block;font-weight:400}legend+label{clear:both}
 label{display:flex;gap:8px;align-items:baseline;padding:3px 0;cursor:pointer}
 pre{white-space:pre-wrap;font:inherit;margin:6px 0}
 """
@@ -46,14 +47,18 @@ document.querySelectorAll('input[type=radio]').forEach(i => {
   i.checked = !!scores[id] && scores[id][key] === Number(i.value);
   i.addEventListener('change', () => {
     (scores[id] = scores[id] || {})[key] = Number(i.value);
-    try { localStorage.setItem(KEY, JSON.stringify(scores)); } catch (e) {}
+    let kept = true;
+    try { localStorage.setItem(KEY, JSON.stringify(scores)); } catch (e) { kept = false; }
     show();
+    if (!kept) document.getElementById('count').textContent += '. Not kept by this browser: save before closing';
   });
 });
 document.getElementById('save').addEventListener('click', () => {
   const missing = S.reports.findIndex(id => !whole(id));
   if (missing >= 0) {
-    document.getElementById('r' + missing).scrollIntoView();
+    const article = document.getElementById('r' + missing), id = S.reports[missing];
+    const key = S.keys.find(k => !scores[id] || !(k in scores[id]));
+    article.querySelector(`input[data-key="${key}"]`).focus();
     document.getElementById('count').textContent = 'Report ' + (missing + 1) + ' is not fully scored yet';
     return;
   }
@@ -72,11 +77,11 @@ PAGE = """\
 <header><div><span id="count" role="status"></span>
 <button id="save" type="button">Save my scores</button></div></header>
 <main><h1>How good is each explanation?</h1>
-<p>Score the explanation, not whether you think the cause is right. The right cause is not shown, and the model that
-scores the same reports is not told it either. Do not look a report up elsewhere before you have finished.</p>
+{guide}
+<p>A model scores the same reports and gets the same explanations. Do not look a report up elsewhere before you have
+finished.</p>
 <p>Your choices are kept in this browser as you go. At the end, <em>Save my scores</em> writes a file,
 <code>{file}</code>, to your downloads; nothing is sent.</p>
-<p>A reference model gives the load expected with the actual weather; the gap is actual minus expected load.</p>
 <details><summary>What each cause means</summary><pre>{causes}</pre></details>
 {articles}</main>
 <script type="application/json" id="sheet">{data}</script><script>{script}</script></body></html>
@@ -87,12 +92,12 @@ def _bullets(items: Sequence[str]) -> str:
     return "<ul>" + "".join(f"<li>{escape(i)}</li>" for i in items) + "</ul>" if items else "<p>None.</p>"
 
 
-def _cause(c: Cause, opened: bool = False) -> str:
+def _cause(c: Cause) -> str:
     said = "" if c.confidence is None else f", stated confidence {c.confidence:.0%}"
     title = f"{c.cause.replace('_', ' ')}{said}{', ' + c.dates if c.dates else ''}"
     return (
         f"<p class='why'><strong>{escape(title)}.</strong> {escape(c.why)}</p>"
-        f"<details{' open' if opened else ''}><summary>Values cited</summary>{_bullets(c.values)}</details>"
+        f"<details open><summary>Values cited</summary>{_bullets(c.values)}</details>"
     )
 
 
@@ -104,7 +109,7 @@ def _questions(k: int) -> str:
             f"<span>{s}: {escape(level)}</span></label>"
             for s, level in enumerate(q.levels)
         )
-        out.append(f"<fieldset><legend>{escape(q.title)}</legend><p>{escape(q.ask)}</p>{choices}</fieldset>")
+        out.append(f"<fieldset><legend>{escape(q.title)}<span>{escape(q.ask)}</span></legend>{choices}</fieldset>")
     return "".join(out)
 
 
@@ -116,12 +121,13 @@ def scoring_sheet(judged: Sequence[Judged], fingerprint: str, file: str) -> str:
         articles.append(
             f"<article id='r{k}'><h2>Report {k + 1}</h2><p>{escape(e.question)}</p>"
             f"<h3>Site documents</h3>{_bullets(e.documents)}<h3>Summary</h3><p>{escape(e.summary)}</p>"
-            f"<h3>Causes, most likely first</h3>{''.join(_cause(c, n == 0) for n, c in enumerate(e.causes))}"
+            f"<h3>Causes, most likely first</h3>{''.join(_cause(c) for c in e.causes)}"
             f"<h3>Causes ruled out</h3>{''.join(_cause(c) for c in e.ruled_out) or '<p>None.</p>'}"
             f"<h3>Checks on site</h3>{_bullets(e.checks)}{_questions(k)}</article>"
         )
     data = {"fingerprint": fingerprint, "keys": KEYS, "reports": [j.case_id for j in judged], "file": file}
     return PAGE.format(
-        style=STYLE, script=SCRIPT, file=escape(file), causes=escape(CAUSES), articles="".join(articles),
+        style=STYLE, script=SCRIPT, file=escape(file), causes=escape(CAUSES),
+        guide="".join(f"<p>{escape(p)}</p>" for p in GUIDE.split("\n\n")), articles="".join(articles),
         data=json.dumps(data).replace("<", "\\u003c"),
     )  # fmt: skip
