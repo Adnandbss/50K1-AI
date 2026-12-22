@@ -281,24 +281,38 @@ def background(h: Host, period_start: date, period_end: date) -> Background | No
         total = float(expected[which].sum())
         return float((actual[which] - expected[which]).sum()) / total if total > 0 else 0.0
 
-    days = ws.local[rows].tz_localize(None).normalize()
-    week = np.asarray((days - days[0]).days) // 7
-    weeks = [known & (week == k) for k in np.unique(week)]
     reference = np.asarray(ws.model.occupied)
     reference = reference if len(reference) == HOURS else reference.reshape(HOURS, -1).any(axis=1)
     return Background(
         gap=share(known), occupied=share(known & occupied), unoccupied=share(known & ~occupied),
         actual_change=comparison.actual_change_vs_before, expected_change=comparison.expected_change_vs_before,
         mismatch=int((reference != np.asarray(h.profile.occupied)).sum()),
-        worst_week=max((abs(share(w)) for w in weeks if w.sum() >= WHOLE_WEEK), default=0.0),
+        worst_week=worst_week(ws, period_start, period_end),
     )  # fmt: skip
 
 
-def working_hours_moved(h: Host, period_start: date, period_end: date) -> bool:
-    """Whether working days really start or stop at another hour, on the unmodified data: by an hour or more, in the
-    same direction, both from as many days just before and from the same weeks a year earlier (52 weeks, so that the
-    days of the week match). A comparison the data cannot make counts as no move."""
-    ws, span = h.workspace(period_start), period_end - period_start
+def worst_week(ws: Workspace, period_start: date, period_end: date) -> float:
+    """The largest gap over one week of the period, whichever its sign, as a share of what was expected. Weeks count
+    from the period's first day; those with too few known hours are not judged, and 0 means none could be."""
+    rows = ws.pick(period_start, period_end).mask(ws.index)
+    actual, expected = ws.load[rows].to_numpy(dtype=float), ws.expected[rows].to_numpy(dtype=float)
+    known = np.isfinite(actual) & np.isfinite(expected)
+    days = ws.local[rows].tz_localize(None).normalize()
+    week = np.asarray((days - days[0]).days) // 7
+    worst = 0.0
+    for k in np.unique(week):
+        which = known & (week == k)
+        total = float(expected[which].sum())
+        if which.sum() >= WHOLE_WEEK and total > 0:
+            worst = max(worst, abs(float((actual[which] - expected[which]).sum()) / total))
+    return worst
+
+
+def working_hours_moved(ws: Workspace, period_start: date, period_end: date) -> bool:
+    """Whether working days start or stop at another hour: by an hour or more, in the same direction, both from as
+    many days just before and from the same weeks a year earlier (52 weeks, so that the days of the week match).
+    A comparison the data cannot make counts as no move."""
+    span = period_end - period_start
 
     def hours(start: date) -> tuple[float | None, float | None]:
         try:
@@ -416,7 +430,7 @@ def build_case(
             own = background(h, period_start, period_end)
             if own is None or not label_holds(cause, effect, rise, own):
                 continue
-            if working_hours_moved(h, period_start, period_end):
+            if working_hours_moved(h.workspace(period_start), period_start, period_end):
                 continue
         meter, expected = "electricity", spec.cause
         kind: Kind = "fault" if spec.cause in FAULTS else "explained"

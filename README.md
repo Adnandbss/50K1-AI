@@ -51,11 +51,11 @@ compare the agent with strong baselines that use no language model, publish what
   | Candidate | Sees | Top-1 | Top-3 | False causes |
   |---|---|---|---|---|
   | C1 rules | meter data | 77 % | 82 % | 5 % |
-  | C2 gradient boosting | meter data | 88 % | 97 % | 15 % |
-  | C2T, train-only variant | meter data and documents | 73 % | 95 % | 35 % |
+  | C2 gradient boosting | meter data | 90 % | 93 % | 5 % |
+  | C2T, train-only variant | meter data and documents | 72 % | 93 % | 35 % |
 
-  Dev is the easier split: on train buildings it has not seen, C2 is right on 66 %, and C1 on 65 %. The agent will need
-  C2's score on the test split plus 10 points, so roughly 76 to 80 % (C2T or C0 may set it higher).
+  Dev is the easier split: on train buildings it has not seen, C2 is right on 72 %, and C1 on 65 %. The agent will need
+  C2's score on the test split plus 10 points, so roughly 82 to 86 % (C2T or C0 may set it higher).
   C2T multiplies C2's probabilities by those of a naive Bayes on the documents. Each split uses its own phrasing, so a
   text model learned on train alone is at chance on dev; for the test run it learns from train and dev, where it reads
   unseen phrasing (42 % top-1 on words alone in the audit), and its test score cannot be previewed on dev.
@@ -90,7 +90,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-206 tests, ruff and pyright (with pandas-stubs) on every push.
+207 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 

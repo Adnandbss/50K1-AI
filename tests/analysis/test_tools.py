@@ -14,6 +14,7 @@ from edrift.analysis.meter import meter_checks
 from edrift.analysis.profile import gap_by_hour, load_profile, night_baseload, schedule_onset, weekday_weekend
 from edrift.analysis.weather import weather_sensitivity
 from edrift.analysis.workspace import ToolError, Workspace
+from edrift.bench.cases import working_hours_moved, worst_week
 from edrift.bench.faults import FaultSpec, SiteProfile, hour_of_week, inject
 from edrift.data.site import Site, SiteMeta
 
@@ -105,6 +106,17 @@ def test_schedule_shift_moves_the_start() -> None:
     assert schedule.start_shift_hours == -2 and schedule.stop_shift_hours == 0
     largest = {(c.day_type, c.hour) for c in gap_by_hour(ws).largest}
     assert ("working_day", 5) in largest and ("working_day", 6) in largest
+
+
+def test_the_measures_of_the_label_rules_see_an_injected_fault() -> None:
+    """Criteria, addenda 8 and 9: the same functions reject a window and feed C2."""
+    period = (date(2019, 2, 11), date(2019, 3, 24))
+    earlier = faulty(FaultSpec(cause="schedule_shift", subtype="earlier_start", start=FAULT, params={"hours": 2}))
+    assert working_hours_moved(earlier, *period) and not working_hours_moved(CLEAN, *period)
+    raised = BASE.where(BASE.index < pd.Timestamp("2019-03-04", tz=TZ), BASE * 1.2)  # only the last three weeks
+    assert worst_week(CLEAN, *period) < 0.05
+    assert worst_week(workspace(raised), *period) == pytest.approx(0.2, abs=0.04)
+    assert worst_week(CLEAN, date(2019, 2, 11), date(2019, 2, 14)) == 0  # four days are not a week
 
 
 def test_weekend_operation_raises_weekends_only() -> None:

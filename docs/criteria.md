@@ -405,11 +405,12 @@ committed; these points correct or complete them.
 - *The limits were chosen knowing the three failed windows*, which the two rules together reject. Addendum 6 could say
   its thresholds were not chosen from the agent's results; this one cannot.
 - *Two cues hold by construction.* On the data a candidate sees, no weather or no-fault case of train and dev has hours
-  that moved in the sense of rule 6, against 34 of 43 schedule shifts; none has a full week over 15 % off, against 151
+  that moved in the sense of rule 6, against 34 of 43 schedule shifts; none has a full week over 15 % off, against 156
   of the 259 other cases. **No prompt may state the thresholds of this addendum either.** The agent can ask its schedule tool
   about any period; C1 and C2 only get the comparison with the reference year. So here the new rules can favour the
   agent. Given both measures, C2 goes from 66 to 72 % on unseen train buildings, and from 33 to 22 % of faults named on
-  quiet cases (measured once, outside the repository). Whether C2 gets them is decided before the test split is run.
+  quiet cases (measured once, outside the repository). Whether C2 gets them is decided before the test split is run
+  (addendum 9: it does).
 - *Rule 7 judges full weeks only*: a last week with fewer than 120 known hours is skipped, and 32 train and test cases end
   on such a tail more than 15 % off, mostly around public holidays. Rule 6 sets no least number of days: in two test
   cases the year-ago hours rest on one usable day.
@@ -437,3 +438,12 @@ raises the bar, knowingly.
 
 **What does not.** C1 keeps its rules. The agent's tools, its prompt, the cases and the labels are untouched. C3 reads the
 output of the agent's tools and so does not get the two measures; R1 does not ask to beat C3. R1 and R2 are unchanged.
+
+**The result.** On train, each building left out in turn, C2 is right on 72 % [66, 78] (was 66 %) and ranks a fault first on
+22 % of the weather and no-fault cases (was 33 %); C1 stays at 65 %. On the 60 dev cases C2 scores 90 % [77, 100] (was
+88 %) with 5 % of false causes (was 15 %), and C2T train-only 72 % (was 73 %). The other 31 measures did not move.
+
+**The agent's bar on the test split is now about 82 to 86 %**: C2 on unseen buildings, a little more for training on all of
+them, plus 10 points. It replaces the 76 to 80 % of addendum 8 and is just as uncertain: C2 goes from 55 to 94 % from one
+train building to another. On earlier versions of the dev cases, an easier split, the agent scored 77 % with Sonnet 5.5
+and 65 % with Opus 5.5, so R1 may well not be met. The result is published either way.

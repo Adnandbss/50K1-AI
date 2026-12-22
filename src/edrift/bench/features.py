@@ -3,6 +3,9 @@
 These candidates see the meter data only, through the same tools the agent calls, over the requested period. A
 request the tools refuse (a meter the site does not have, a period after the data) gives `refused = 1` and no
 measures. Shares are relative to the expected load so that buildings of different sizes compare.
+
+The last two measures are those of the label rules (criteria, addenda 8 and 9), taken on the data the candidates see.
+C2 reads them; C1's rules do not.
 """
 
 from __future__ import annotations
@@ -14,14 +17,14 @@ from edrift.analysis.meter import meter_checks
 from edrift.analysis.profile import gap_by_hour, night_baseload, schedule_onset, weekday_weekend
 from edrift.analysis.weather import weather_sensitivity
 from edrift.analysis.workspace import ToolError, Workspace
-from edrift.bench.cases import CaseData
+from edrift.bench.cases import CaseData, working_hours_moved, worst_week
 
 NAMES = (
     "refused", "gap_share", "days_above", "days_below", "share_days_above", "actual_change", "expected_change",
     "share_occupied", "share_working", "gap_occupied_rel", "gap_unoccupied_rel", "base_change", "start_shift",
     "stop_shift", "weekend_ratio_change", "slope_share", "slope_share_se", "slope_minus_gap_z", "temp_drop",
     "missing_share", "stuck", "zero_run", "spike", "negative", "days_far_off", "longest_run_h", "episodes", "z_max",
-    "readings_far_above", "unoccupied_gap_share", "relative_gap_t",
+    "readings_far_above", "unoccupied_gap_share", "relative_gap_t", "hours_moved", "worst_week",
 )  # fmt: skip
 
 
@@ -66,6 +69,8 @@ def features(data: CaseData) -> dict[str, float]:
         "unoccupied_gap_share": _f(base.unoccupied_gap_share),
         "relative_gap_t": _f(weather.relative_gap_vs_cold.value) / _f(weather.relative_gap_vs_cold.standard_error)
         if weather.relative_gap_vs_cold.standard_error else np.nan,
+        "hours_moved": float(working_hours_moved(ws, r.period_start, r.period_end)),
+        "worst_week": worst_week(ws, r.period_start, r.period_end),
     })  # fmt: skip
     out.update({k: float(v) for k, v in meter.counts.items() if k in out})
     return out

@@ -141,7 +141,7 @@ def broken_label_rules(cases: list[Case]) -> list[str]:
             ok &= max(b.actual_change, b.expected_change) < 0.10
         elif b is not None and c.expected != "meter_fault":
             ok &= abs(c.effect_share) >= max(0.01, abs(b.gap)) - 1e-4
-        ok &= not working_hours_moved(h, c.request.period_start, c.request.period_end)
+        ok &= not working_hours_moved(h.workspace(c.request.period_start), c.request.period_start, c.request.period_end)
         if not ok:
             broken.append(c.case_id)
     return broken
@@ -164,5 +164,6 @@ def test_a_building_whose_working_day_moved_is_seen() -> None:
     """Building 6432 started an hour earlier in October 2019 than before and than in October 2018: the false alarm
     that led to addendum 8."""
     h = host("6432")
-    assert working_hours_moved(h, date(2019, 10, 7), date(2019, 11, 3))
-    assert not working_hours_moved(h, date(2019, 9, 9), date(2019, 10, 6))
+    october, september = date(2019, 10, 7), date(2019, 9, 9)
+    assert working_hours_moved(h.workspace(october), october, date(2019, 11, 3))
+    assert not working_hours_moved(h.workspace(september), september, date(2019, 10, 6))

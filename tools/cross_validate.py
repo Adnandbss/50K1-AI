@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from edrift.bench.candidates import ml, rules
+from edrift.bench.faults import FAULTS
 from edrift.bench.features import NAMES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,8 +52,15 @@ def main() -> None:
     each = [g.mean() for g in groups]
     print(f"C2 on {len(right)} train cases, by building left out: top-1 {right.mean():.0%} [{low:.0%}, {high:.0%}]; "
           f"from {min(each):.0%} to {max(each):.0%} by building")  # fmt: skip
-    c1 = [rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in features.iterrows()]
-    print(f"C1 on the same cases: {np.mean([(a.top or a.status) == expected[a.case_id] for a in c1]):.0%}")
+    c1 = {r["case_id"]: rules.answer(r["case_id"], {k: r[k] for k in NAMES}) for _, r in features.iterrows()}
+    print(f"C1 on the same cases: {np.mean([(a.top or a.status) == expected[i] for i, a in c1.items()]):.0%}")
+    quiet = [i for i in features["case_id"] if expected[i] in ("weather", "no_fault")]
+    blamed = [
+        np.mean([top in FAULTS for top in tops]) for tops in ([found[i] for i in quiet], [c1[i].top for i in quiet])
+    ]
+    print(
+        f"A fault ranked first on the {len(quiet)} weather and no-fault cases: C2 {blamed[0]:.0%}, C1 {blamed[1]:.0%}"
+    )
 
 
 if __name__ == "__main__":
