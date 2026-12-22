@@ -4,8 +4,9 @@ These candidates see the meter data only, through the same tools the agent calls
 request the tools refuse (a meter the site does not have, a period after the data) gives `refused = 1` and no
 measures. Shares are relative to the expected load so that buildings of different sizes compare.
 
-The last two measures are those of the label rules (criteria, addenda 8 and 9), taken on the data the candidates see.
-C2 reads them; C1's rules do not.
+The last two measures come from the label rules, not from a tool (criteria, addenda 8 and 9), and are taken on the data
+the candidates see. `hours_moved` also reads the weeks just before the period and the same weeks a year earlier; it
+is 0 when those cannot be compared. C2 reads both measures; C1's rules do not.
 """
 
 from __future__ import annotations

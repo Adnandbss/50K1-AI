@@ -373,7 +373,7 @@ dev ones. The limits of addendum 6 on what this proves apply more strongly: clea
 `e3465f85f515…`, test `fda9c189d364…`. The cases use 13, 8 and 21 buildings.
 
 - *Leak audit, on test*: 19 % top-1 from the form of a case, 42 % from the documents' words, 50 % from both; 63 % on the
-  82 cases whose documents explain the cause, 16 % on the others. The start month alone still tells weather from no
+  82 cases whose documents explain the cause, 16 % on the others. The month the case starts in still tells weather from no
   fault, in 76 of the 87 train and dev cases (80 before, by the same best rule on the month). The detector flags 33 % of the no-fault test cases and 40 % of
   the weather ones, 13 in all for the triage rate. No weather or no-fault test case holds a strong anomaly.
 - *C2 is no better than before on buildings it has not seen*: 66 % top-1 [59, 74] on train with each building left out in
@@ -383,7 +383,7 @@ dev ones. The limits of addendum 6 on what this proves apply more strongly: clea
   buildings C2 gets 66 %, and C1, whose rules are fixed, 65 %: both lose 12 to 22 points, so it is the split. **The "about 77 %" and "about 87 %" given
   so far as the agent's bar were read off dev and are withdrawn.** The best estimate of the bar on the test split is C2's
   score on unseen buildings plus 10 points: about 76 to 80 %, since C2 trained on every train building should do a
-  little better than with one left out. It could be anywhere from 70 to 85 %. R1 itself is unchanged: it compares the
+  little better than with one left out. It could be anywhere from 70 to 85 % (replaced in addendum 9: 82 to 86 %). R1 itself is unchanged: it compares the
   candidates on the same test cases.
 - `benchmark/tuning_check.json` now holds the 32 train cases of the last check, picked by the rule of addendum 7.
 
@@ -421,7 +421,8 @@ committed; these points correct or complete them.
 
 ## Addendum 9 (2026-12-21): C2 gets the two measures behind addendum 8's rules
 
-Decided by the owner before the last check, before any agent run on these cases and before any use of the test split.
+Decided by the owner before the last check, before any agent run on these cases and before any candidate was scored on the
+test split.
 
 **Why.** Addendum 8 made two things true by construction: no quiet case has working hours that moved, or a full week more
 than 15 % off. The agent can find both with its tools; C2 could not see either. A win for the agent could then have come
@@ -444,6 +445,11 @@ output of the agent's tools and so does not get the two measures; R1 does not as
 88 %) with 5 % of false causes (was 15 %), and C2T train-only 72 % (was 73 %). The other 31 measures did not move.
 
 **The agent's bar on the test split is now about 82 to 86 %**: C2 on unseen buildings, a little more for training on all of
-them, plus 10 points. It replaces the 76 to 80 % of addendum 8 and is just as uncertain: C2 goes from 55 to 94 % from one
-train building to another. On earlier versions of the dev cases, an easier split, the agent scored 77 % with Sonnet 5.5
+them, plus 10 points. It could be anywhere from about 76 to 90 %: C2 goes from 55 to 94 % from one train building to
+another. It replaces the 76 to 80 % of addendum 8. On earlier versions of the dev cases, an easier split, the agent scored 77 % with Sonnet 5.5
 and 65 % with Opus 5.5, so R1 may well not be met. The result is published either way.
+
+**Reading a loss.** The advantage has changed sides. C2 is now handed the measures the label rules use, while the agent has to
+rebuild them from several tool calls and may not be told the limits. On train and dev, 191 of the 259 other cases carry at
+least one of the two clues and no quiet case does. On a real building nothing guarantees that a quiet month looks this
+quiet, so C2's margin here says less about real use than its score suggests.

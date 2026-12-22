@@ -510,7 +510,7 @@ know: the ledger stands at 13.19 USD, of which 10.50 is measured use.
 **Why again.** The owner chose to fix the labels rather than state the limit. With real schedule changes in about one quiet
 window in four, the floor on false causes could have failed a candidate for being right. It comes after a result that
 went against the agent, so it is hedged: the failure stays on record, the same prompt gets one check and no revision,
-and nothing in the benchmark changes after this.
+and the cases, the labels and the tools do not change after this.
 
 **Which rule.** Three were measured on train and dev before one was written. "The hours differ from the reference year" rejects
 buildings whose winter hours differ every winter. "They differ from the same weeks a year earlier" flags 36 % of the
@@ -526,13 +526,15 @@ agent can read and C2 could not (it now can, next section). Both points were wri
 **The bar was read off the wrong split.** C2 rose to 88 % on dev, which would have put the agent's bar at 98 %. Scored on train
 with each building left out in turn, C2 gets 66 %, on these cases as on the previous ones. C1, whose rules
 are fixed, falls from 77 to 65 % in the same way: dev is the easier split. The figures of 77 and 87 % quoted earlier for the agent's bar had the same flaw; about
-76 to 80 % is the honest estimate, and it is a wide one. It also means the agent's own dev scores say less than they seemed to.
+76 to 80 % is the honest estimate, and it is a wide one (82 to 86 % since addendum 9, next section). It also means the agent's own dev scores say less than they seemed to.
 
 ## C2 gets the clues the new rules created (criteria addendum 9)
 
 **The choice.** Addendum 8's rules leave two marks on the cases: hours that moved, and a week far off, never appear on a quiet
 case. The agent's tools can show both and C2 saw neither. The owner chose to give them to C2 rather than state a limit.
-It costs the agent about 6 points of margin and removes the easiest objection to a win.
+It costs the agent about 6 points of margin, puts the bar at roughly 82 to 86 %, and removes the easiest objection to a
+win. It also has a cost the other way: C2 is handed what the agent must work out, so a narrow loss would need the same
+care in reading as a narrow win.
 
 **One function, two uses.** `working_hours_moved` and `worst_week` (`edrift.bench.cases`) now serve both the label rules and
 C2's measures, so the two cannot drift apart. The cases were regenerated after the move and came out identical.
