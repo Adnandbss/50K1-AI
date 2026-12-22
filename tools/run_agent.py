@@ -7,20 +7,26 @@
 for the first call (computed exactly as the loop computes it), to size a run before paying for it. A paid run
 needs credentials (`ant auth login`, or ANTHROPIC_API_KEY); it stops before a case once this run has spent --max-usd,
 and every call still goes through the ledger's 100 USD cap. The dev split is the default; the test split is for the
-final evaluation (phase 4) and needs --final.
+final evaluation (phase 4) and needs --final, --max-usd and the run name it is scored under (edrift.bench.final).
 
 Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl. A case
 that fails (an API error after the SDK's retries, a bug) is written to errors.jsonl, which lists the failures of the
 latest invocation only, and the run goes on. The budget cap stops it, and so does an error that would fail every case
 (authentication, permission, unknown model, rejected request). The exit code is 1 if a case failed or the run
 stopped on an error; reaching --max-usd is a planned stop (exit 0). An existing run is never overwritten by
-accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again.
+accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again
+(refused on test).
+
+On the test split the run follows edrift.bench.final: running the command again continues it; --part K/N takes one case
+in N, in the folder <run>_K; expected causes and scores are not shown. --max-usd counts what every process spends, so
+parallel parts share one stop.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from collections import Counter
@@ -31,6 +37,7 @@ import anthropic
 
 from edrift.agent.loop import FALLBACKS, AgentConfig, Effort, Session
 from edrift.agent.trace import Trace
+from edrift.bench import final
 from edrift.bench.answer import Answer
 from edrift.bench.candidates.llm import NAMES, Kind, run_case, setup
 from edrift.bench.cases import Case, CaseData, Host, host, materialize
@@ -54,6 +61,30 @@ def first_reservation(kind: Kind, case: Case, data: CaseData, cfg: AgentConfig) 
     return tokens, worst_case(s.cfg.model, tokens, s.cfg.max_tokens, session.fallbacks)
 
 
+def make_final_run(
+    kind: Kind, cases: list[Case], cfg: AgentConfig, run: str, part: tuple[int, int] | None, max_usd: float
+) -> bool:
+    """One run on the test split, by the rules of edrift.bench.final; True when every case has its answer."""
+    final_run = final.FinalRun(ROOT / "runs" / "agent", run, part, print)
+    by_id = {c.case_id: c for c in cases}
+    hosts: dict[str, Host] = {}
+    client = anthropic.Anthropic(max_retries=4)
+    meter = CostMeter()
+    spent_before = meter.spent
+
+    def attempt(case_id: str) -> Answer:
+        case = by_id[case_id]
+        data = materialize(case, hosts.setdefault(case.building, host(case.building)))
+        trace = final_run.folder / "traces" / f"{case_id}.jsonl"
+        answer, outcome = run_case(kind, case, data, client, cfg, meter, trace)
+        if outcome.reason == "truncated":
+            raise RuntimeError("the reply was cut before its end")
+        print(f"{case_id} ({outcome.reason}) {outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns")
+        return answer
+
+    return final_run.carry_out(list(by_id), attempt, lambda: meter.spent - spent_before >= max_usd)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--candidate", choices=list(NAMES), required=True)
@@ -63,13 +94,15 @@ def main() -> None:
     parser.add_argument("--final", action="store_true", help="required to run on the test split (phase 4)")
     parser.add_argument("--cases", type=int, default=None, help="the first N cases of the split")
     parser.add_argument("--case-ids", nargs="*", default=None)
-    parser.add_argument("--max-usd", type=float, default=1.0, help="stop before a case once this run spent this")
+    parser.add_argument("--max-usd", type=float, default=None,
+                        help="stop before a case once this run spent this (default 1; required on test)")  # fmt: skip
     parser.add_argument("--max-tokens", type=int, default=32000)
     parser.add_argument("--max-turns", type=int, default=12)
     parser.add_argument("--run", default=None, help="run name (default: candidate_model_effort_split)")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", action="store_true", help="run only the cases this run has no answer for")
     parser.add_argument("--overwrite", action="store_true", help="discard this run's answers and start again")
+    parser.add_argument("--part", default=None, metavar="K/N", help="test only: one case in N, from the K-th")
     args = parser.parse_args()
     if args.resume and args.overwrite:
         sys.exit("--resume and --overwrite contradict each other: choose one")
@@ -79,6 +112,11 @@ def main() -> None:
     price_of(args.model)  # refuse an unpriced model before anything else
     cfg = AgentConfig(model=args.model, effort=args.effort, max_tokens=args.max_tokens, max_turns=args.max_turns)
     cases = load(args.split)
+    final_run = args.split == "test"
+    if final_run and (args.case_ids is not None or args.cases is not None):
+        sys.exit("a run on the test split takes its cases by rule: use --part K/N to split it")
+    if args.part is not None and not final_run:
+        sys.exit("--part is for the test split")
     if args.case_ids is not None:
         if not args.case_ids:
             sys.exit("--case-ids needs at least one case id")
@@ -91,7 +129,22 @@ def main() -> None:
             sys.exit("--cases must be at least 1")
         cases = cases[: args.cases]
     run = args.run or f"{NAMES[kind]}_{args.model}_{args.effort}_{args.split}"
-    out = ROOT / "runs" / "agent" / run
+    why = final.refusal(run, args.split, kind, args.model, effort=args.effort, max_tokens=args.max_tokens,
+                        max_turns=args.max_turns, overwrite=args.overwrite)  # fmt: skip
+    if why:
+        sys.exit(why)
+    if final_run and args.max_usd is None and not args.dry_run:
+        sys.exit("a run on the test split needs its budget: --max-usd")
+    part = None
+    if args.part is not None:
+        match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
+        if match is None or int(match[1]) > int(match[2]):
+            sys.exit("--part is K/N, with K from 1 to N")
+        part = (int(match[1]), int(match[2]))
+    if final_run:
+        cases = final.share(cases, run, part)
+    max_usd = 1.0 if args.max_usd is None else args.max_usd
+    out = ROOT / "runs" / "agent" / (f"{run}_{part[0]}" if part else run)
     hosts: dict[str, Host] = {}
 
     if args.dry_run:
@@ -99,10 +152,13 @@ def main() -> None:
         for case in cases:
             data = materialize(case, hosts.setdefault(case.building, host(case.building)))
             tokens, reserved = first_reservation(kind, case, data, cfg)
-            print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,} tokens; the meter reserves "
+            expected = "" if final_run else f"{case.expected:20s} "
+            print(f"{case.case_id} {expected}first request ~{tokens:,} tokens; the meter reserves "
                   f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
+    if final_run:
+        sys.exit(0 if make_final_run(kind, cases, cfg, run, part, max_usd) else 1)
     answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
     answered: set[str] = set()
     if answers_file.is_file() and answers_file.read_text().strip():
@@ -115,7 +171,9 @@ def main() -> None:
                     kept.append(Answer.model_validate_json(line))
                 except ValueError:  # a line torn by an interruption: its case is run again
                     continue
-            answers_file.write_text("".join(a.model_dump_json() + "\n" for a in kept), encoding="utf-8")
+            whole = answers_file.with_suffix(".tmp")  # written aside, then swapped: a kill here loses nothing
+            whole.write_text("".join(a.model_dump_json() + "\n" for a in kept), encoding="utf-8")
+            whole.replace(answers_file)
             answered = {a.case_id for a in kept}
         else:
             sys.exit(f"run {run} already has answers: add --resume to finish it, or --overwrite to start again")
@@ -129,8 +187,8 @@ def main() -> None:
     answers, outcomes, done = [], [], []
     stopped, failed = False, 0
     for case in cases:
-        if meter.spent - spent_before >= args.max_usd:
-            print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
+        if meter.spent - spent_before >= max_usd:
+            print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {max_usd})")
             break
         data = materialize(case, hosts.setdefault(case.building, host(case.building)))
         try:
@@ -173,7 +231,7 @@ def main() -> None:
           f"ends: {ends}; models: {models}")  # fmt: skip
     print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
     s = summary(score_all(done, answers))
-    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
+    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (scores are compared by tools/score_runs.py)")  # type: ignore[index]
     if stopped or failed:
         print(
             "; ".join(

@@ -464,3 +464,95 @@ top-3, no false cause. As addendum 7 says, the prompt, the tools, the measures a
 fault that stops a run may still be repaired, and it would be written here. The candidates are next scored on the test
 split, once. Before that, an addendum completes this freeze: the baselines, the scorer, the guardrail, the one-call
 prompts, the settings of the other models, the cases run three times and the budget.
+
+## Addendum 10 (2026-12-21): the freeze completed, and how the test run is made and read
+
+Written after the last dev run and before any candidate was scored on the test split, then completed after an independent
+review. No mark changes. It settles how the rules are read where they left room, and adds rules of procedure for the run.
+
+**Frozen, besides the agent.** The cases, C1, C2's settings and C2T, the scorer (`bench/score.py`), the guardrail and the
+loop (`agent/report.py`, `agent/loop.py`) and the prompts of C0 and C3 are those of commit `7d89701`. C2 and C2T read
+`runs/features.csv`, rebuilt by `tools/make_features.py` (SHA-256 `224cecdf33afe615…`). Models: `claude-opus-5-5`,
+`claude-sonnet-5-5` and `claude-haiku-5-5`, all at medium effort, at most 12 turns and 32,000 output tokens a call. These
+names carry no date: the traces record which model answered, not which snapshot of it.
+
+**One script gives the verdict.** `tools/score_runs.py test` applies R1 to R3 (`edrift.bench.decide`) and prints what the
+criteria ask to report, except the reliability diagram, the window IoU, top-1 by number of tool calls, the breakdowns of
+metrics other than top-1, the taxonomy of failures and the LLM judge, which are computed apart from the same answers. It was
+written, and tried on dev answers, first. On the test split it takes no option.
+
+**Where the rules left room, they are read as follows.**
+
+- *R1*: a gain of exactly 10 points counts. The rivals are C2, C0 on Opus and C2T (text model fitted on train and dev).
+- *R2, no-fault floor*: "names no fault" means that the first cause is not a fault. A closure, weather or an abstention
+  counts as naming none. This is the lenient reading, and the one the false cause rate already uses; it holds for every
+  candidate, and the script prints how many of these answers are abstentions.
+- *R3*: the best model is the C5 with the highest top-1, whether or not it meets R2. A model is close to it if it is at
+  most 5 points behind **and** its paired interval reaches 0 or more. If none qualifies, no default model is recommended.
+- *pass^3*: on the **first 50 cases of the split, in file order**. The main run is the first of the three.
+
+**Making the run.** The runner enforces these rules on the test split (`edrift.bench.final`), tested on invented cases:
+
+- Each candidate answers each case once, with the frozen settings, under the name it is scored by. An answered case is never
+  run again and an answer is never discarded. A run may be split in parts to go faster; if two parts answered the same case,
+  the first answer stands.
+- A case can fail for a technical reason: no answer comes back, or the reply is cut before its end. Three failures that count
+  make it an abstention, which is named. Whether a failure counts is decided by what follows, not by its kind:
+  - an error that is surely not the case's (no credit, budget, sign-in, unknown model, rate limit, overload or
+    unavailable service, lost connection) stops the run and never counts;
+  - any other error (a refused request, a server error, a time-out, a bug) counts if the next case tried by the same command
+    is answered, which shows that the service works. If the next case fails too, the run stops and neither failure counts;
+    if none follows, the failure does not count;
+  - cases that failed are tried again after all the others, at least 30 minutes after their last failure. There, each failure
+    counts, without that proof. Known limit: a server incident lasting over several of these retries could make an abstention
+    of a case that had already failed.
+- A run that stopped is continued by the same command. A given-up case counts for 0 USD
+  and 0 seconds in the means and medians that R3 reads, and the cost of failed attempts is on the ledger only.
+- Expected causes and scores are not shown while a run is made.
+- An answer in which a fallback model took over (the API can rerun a declined call on an older model) counts as the
+  candidate's: the fallback is part of the frozen settings. The number of such cases is reported.
+- C5 on Opus and C0 go first. There is no verdict on R1 until both are complete. Any other run is left unfinished only if the
+  cap or the credit does not allow its end; it is then named as unfinished and left out, and a C5 model left out cannot be the
+  default model. pass^3 is given only for a model whose two repeats are complete.
+- The baselines are built from the measures named above, which their script checks, and are run before the models.
+
+**The judged reports.** The 40 reports scored by the project owner and by the LLM judge are the first 40 of the split, in file
+order, for which C5 on Opus delivered a diagnosis. The judge's prompt is written and tried on dev reports first.
+
+**A trial on dev comes before**, because C0, C3 and C4 have never been run against the API, and Sonnet and Haiku not with
+the final prompt: C0 and C3 on the first 10 dev cases, C4, Sonnet and Haiku on the first 5. It looks at whether runs end
+with a delivered report, not at scores. If C0, C3 or C4 fails for a reason of form, what is specific to it may be repaired
+and the repair is written here, since a crippled rival would favour the agent. The agent's own code, prompt, tools and
+guardrail are repaired only if a run cannot finish without it. Once the test split is opened, only a fault that stops a
+run is repaired, and the answers already given stand.
+
+**The trial (2026-12-21).** 35 investigations, 1.74 USD on the ledger. All ended with a delivered report: no tool error, no
+fallback to another model, no failed call. Nothing was repaired. The first report was rejected on 4 of Haiku's 5 cases and
+1 of Sonnet's 5, and each repair turn succeeded; on test, a second rejection would count as an abstention, as written.
+These cases are not a preview of the scores: the documents explain the cause in all ten, and none is a trap.
+
+**Haiku's price, corrected.** Haiku 5.5 costs five times less when a call's prompt holds at most 100,000 tokens. The meter
+charged the higher price always, a margin for the cap that would have made Haiku look dearer than Sonnet, and R3 reads
+costs. Calls now settle at the price their prompt falls under (`bench/cost.py`); all 74 Haiku calls made so far were under
+the limit. On the trial's cases Haiku costs 0.005 USD, not 0.040, against 0.028 for Sonnet. Past ledger lines are not
+rewritten: they overstate spending by 0.49 USD.
+
+**Budget of the test run**, from the costs measured on dev; the 100 USD cap is unchanged. The ledger stands at 22.89 USD.
+
+| Run | Investigations | USD a case | Expected USD |
+|---|---|---|---|
+| C5 on Opus, with two repeats of 50 | 250 | 0.084 | 21.0 |
+| C0 on Opus | 150 | 0.028 | 4.2 |
+| C3 on Opus | 150 | 0.068 | 10.3 |
+| C4 on Opus | 150 | 0.087 | 13.0 |
+| C5 on Sonnet, with two repeats of 50 | 250 | 0.028 | 6.9 |
+| C5 on Haiku, with two repeats of 50 | 250 | 0.005 | 1.2 |
+| LLM judge, 40 reports | | | 3.0 |
+| **Total** | | | **59.6** |
+
+That brings the ledger to about 82 USD. Costs other than C5 on Opus come from 5 or 10 cases, so they may be off by a fifth
+or so.
+
+**C5 on Opus is repeated too** (project owner's decision, 2026-12-21, before any test answer): two more runs on the same 50 cases
+as Sonnet and Haiku, reported as pass^3. The validated text planned it for those two only, but R1 rests on Opus. The repeats
+decide nothing: R1 to R3 read the main run.

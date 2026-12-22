@@ -18,6 +18,7 @@ from edrift.bench.answer import Answer
 from edrift.bench.candidates import ml, rules, text_ml
 from edrift.bench.cases import Case
 from edrift.bench.features import NAMES
+from edrift.bench.final import stale_features
 from edrift.bench.score import Interval, score_all, summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,8 @@ def report(name: str, cases: list[Case], answers: list[Answer], split: str) -> N
 
 def main() -> None:
     split = sys.argv[1] if len(sys.argv) > 1 else "dev"
+    if split == "test" and (why := stale_features(ROOT / "runs" / "features.csv")):
+        sys.exit(why)
     features = pd.read_csv(ROOT / "runs" / "features.csv")
     train_cases = {c.case_id: c.expected for c in load("train")}
     train = features[features["split"] == "train"]

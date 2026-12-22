@@ -129,3 +129,13 @@ def test_scores_frame_has_one_row_per_case() -> None:
     cases = [case("a", "weather"), case("b", "refuse")]
     frame = score_all(cases, [answer("a", "weather"), Answer(case_id="b", status="refuse")])
     assert isinstance(frame, pd.DataFrame) and list(frame["top1"]) == [True, True]
+
+
+def test_haiku_is_billed_by_the_length_of_its_prompt_and_reserved_at_the_higher_price() -> None:
+    short = Usage(input_tokens=1_000, output_tokens=1_000, cache_read_input_tokens=99_000)
+    assert cost("claude-haiku-5-5", short) == pytest.approx((1_000 * 0.10 + 99_000 * 0.01 + 1_000 * 0.50) / 1e6)
+    longer = Usage(input_tokens=1_001, output_tokens=1_000, cache_read_input_tokens=99_000)  # cache counts
+    assert cost("claude-haiku-5-5", longer) == pytest.approx((1_001 * 0.50 + 99_000 * 0.05 + 1_000 * 2.50) / 1e6)
+    assert cost("claude-haiku-5-5-20261001", short) == cost("claude-haiku-5-5", short)
+    assert cost_module.worst_case("claude-haiku-5-5", 1_000, 1_000) == pytest.approx((1_000 * 1.0 + 1_000 * 2.5) / 1e6)
+    assert cost("claude-sonnet-5-5", short) == pytest.approx((1_000 * 2 + 99_000 * 0.10 + 1_000 * 10) / 1e6)

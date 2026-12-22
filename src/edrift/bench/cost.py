@@ -8,9 +8,12 @@ failed. A call that cost more than it reserved is recorded as an overrun and sto
 Reservations are written to the ledger under a file lock, so parallel processes see each other's. A reservation
 left open by a crashed process keeps counting: the meter may overstate spending, never understate it.
 
-Prices are per million tokens, from Anthropic's model price table as listed in the claude-api reference (cached
-2026-11-03); re-check them before the first paid run. Where a price is not listed (Haiku 5.5 cache reads, the
-fallback models' cache reads), the full input price is charged. A model without a price is refused.
+Prices are per million tokens, from Anthropic's price page (platform.claude.com, checked on 2026-12-21). For the
+fallback models' cache reads the full input price is charged. A model without a price is refused.
+
+Haiku 5.5 has two prices: a call whose prompt (cache included) passes 100,000 tokens pays five times more. A
+reservation is always made at the higher one; a call settles at the one its prompt falls under. Until addendum 10
+every Haiku call was settled at the higher price: those ledger lines are left as they are, and overstate spending.
 
 Server-side fallbacks: when a model declines a request for policy reasons, the API can rerun it on another model in
 the same call, billed at that model's prices. A call that may fall back reserves its worst case on every model, and
@@ -47,13 +50,15 @@ class Price:
 PRICES: dict[str, Price] = {
     "claude-opus-5-5": Price(input=4.00, output=20.00, cache_read=0.20),
     "claude-sonnet-5-5": Price(input=2.00, output=10.00, cache_read=0.10),
-    # Haiku 5.5: $0.10 / $0.50 up to 100K prompt tokens, $0.50 / $2.50 beyond; the higher tier is charged always
-    "claude-haiku-5-5": Price(input=0.50, output=2.50, cache_read=0.50),
+    "claude-haiku-5-5": Price(input=0.50, output=2.50, cache_read=0.05),  # prompts over 100,000 tokens; see SHORT
     # fallback targets only (Opus 5.5 falls back to Opus 5 or Opus 4.8, Sonnet 5.5 to Sonnet 5)
     "claude-opus-5": Price(input=5.00, output=25.00, cache_read=5.00),
     "claude-opus-4-8": Price(input=5.00, output=25.00, cache_read=5.00),
     "claude-sonnet-5": Price(input=2.00, output=10.00, cache_read=2.00),
 }
+SHORT_PROMPT = 100_000
+SHORT: dict[str, Price] = {"claude-haiku-5-5": Price(input=0.10, output=0.50, cache_read=0.01)}
+"""the price of a call whose prompt holds at most SHORT_PROMPT tokens, for the models that have one"""
 
 
 class BudgetExceeded(RuntimeError):
@@ -77,9 +82,13 @@ class Reservation:
     usd: float
 
 
+def _alias(model: str) -> str:
+    return re.sub(r"-\d{8}$", "", model)
+
+
 def price_of(model: str) -> Price:
-    """A model's price; a dated id (claude-opus-5-20260101) is priced as its alias."""
-    name = re.sub(r"-\d{8}$", "", model)
+    """A model's price, the highest if it has two; a dated id (claude-opus-5-20260101) is priced as its alias."""
+    name = _alias(model)
     if name not in PRICES:
         raise BudgetExceeded(f"no price for {model!r}: refusing to call a model whose cost cannot be counted")
     return PRICES[name]
@@ -98,6 +107,14 @@ def worst_case(model: str, max_input_tokens: int, max_output_tokens: int, fallba
 
 def cost(model: str, usage: Usage) -> float:
     p = price_of(model)
+    prompt = (
+        usage.input_tokens
+        + usage.cache_read_input_tokens
+        + usage.cache_creation_input_tokens
+        + usage.cache_creation_1h_input_tokens
+    )
+    if prompt <= SHORT_PROMPT:
+        p = SHORT.get(_alias(model), p)
     return (
         usage.input_tokens * p.input
         + usage.cache_read_input_tokens * p.cache_read
