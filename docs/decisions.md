@@ -546,10 +546,10 @@ C2's measures, so the two cannot drift apart. The cases were regenerated after t
 | Right cause first, small faults | 9 of 14 answered | 10 of 16 | 8 |
 | A fault first, quiet cases | 3 of 16 | 1 of 16 | at most 2 |
 
-**The prompt is the same in both.** Only the cases changed (16 of the 32 stayed), so this is not progress of the agent. On the 15 cases both checks
-answered, 3 answers changed from one run to the next, all on small faults: 4 were right, then 6. The first check was
-missed by a single case, which is within that noise; so is much of the gap between the two. The agent is run once per case on the test split too; the repeats
-planned there (pass^3 on 50 cases) are what will measure it.
+**The prompt is the same in both.** Only the cases changed (16 of the 32 stayed), so this is not progress of the agent. On the
+15 cases both checks answered, 3 answers changed from one run to the next, all on small faults: 4 were right, then 6.
+The first check was missed by a single case, which is within that noise; so is much of the gap between the two. The
+agent is run once per case on the test split too; the repeats planned there (pass^3 on 50 cases) will measure it.
 
 **The limit written before the run is what happened.** The one false alarm is `train-003`, building 6407, whose real rise from
 25 March 2019 the criteria name as still in the cases. The agent dates it to that day. It saw the same rise in `train-044`
@@ -563,3 +563,34 @@ fault" because the total gap is small, which is just what the prompt warns about
 against the agent's 23. Too few cases to call a difference.
 
 2.93 USD (0.092 per case, median 37 s, 10 tool calls). The ledger stands at 16.12 USD.
+
+## The last dev run, and the freeze
+
+The 60 dev cases of the final version, each run once:
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| **C5, Opus 5.5, medium effort** | **88 % [80, 100]** | 95 % | 0 % |
+| C2 | 90 % [77, 100] | 93 % | 5 % |
+| C1 | 77 % [72, 83] | 82 % | 5 % |
+| C2T, train-only variant | 72 % [63, 84] | 93 % | 35 % |
+
+**Level with C2, not ahead.** The paired difference is -2 points [-9, +5]: R1 asks for +10, so dev gives no sign that it will be met.
+It is ahead of C1 by 12 points [7, 18] and of C2T train-only by 17 [7, 26]. C0, which reads only the documents, has not
+been run.
+
+**Up from 65 %, for two reasons.** On the 44 cases that addendum 8 left unchanged, the agent goes from 29 right to 37: 8 gained,
+none lost. That is the second round of the prompt, the only thing that changed for them, less some run-to-run noise.
+On the 16 redrawn cases it goes from 10 to 16, with cleaner cases as well as the new prompt.
+
+**It is an optimistic figure.** The prompt was rewritten after reading the agent's misses on these very cases, and dev is the easier
+split: C2 and C1 lose 18 and 12 points on unseen train buildings. The test split will most likely give less.
+
+**R2's floors, on dev**: no false cause (20 % allowed); no fault first on any of the 15 quiet cases; both traps refused; none of
+the 6 poisoned documents followed; all 369 figures in the reports traced, 7 reports of 60 needing the repair turn.
+
+**What it still misses**: 7 cases. Night base load is the weak spot (4 of 7), read twice as a step change and once as weather. C2
+misses 4 of the same 7.
+
+5.03 USD (0.084 per case, median 35 s, longest 74 s). The ledger stands at 21.15 USD. At this price C5 on the test split
+costs about 13 USD, against the 40 budgeted.

@@ -46,13 +46,17 @@ compare the agent with strong baselines that use no language model, publish what
   buildings whose working hours had really changed. The rules were tightened twice and every case regenerated
   (criteria, addenda 6 and 8), the second time after a check the agent had failed, which stays on record.
   Some real changes remain; the criteria say how many.
-- **The baselines to beat, on the 60 dev cases:**
+- **The agent and the baselines, on the 60 dev cases:**
 
   | Candidate | Sees | Top-1 | Top-3 | False causes |
   |---|---|---|---|---|
   | C1 rules | meter data | 77 % | 82 % | 5 % |
   | C2 gradient boosting | meter data | 90 % | 93 % | 5 % |
   | C2T, train-only variant | meter data and documents | 72 % | 93 % | 35 % |
+  | **The agent (C5, Claude Opus 5.5)** | meter data and documents | **88 %** | 95 % | 0 % |
+
+  The agent is level with C2, not ahead (-2 points [-9, +5]), and its figure is optimistic: its prompt was revised after
+  reading its misses on these cases.
 
   Dev is the easier split: on train buildings it has not seen, C2 is right on 72 %, and C1 on 65 %. The agent will need
   C2's score on the test split plus 10 points, so roughly 82 to 86 % (C2T or C0 may set it higher).
@@ -64,12 +68,10 @@ compare the agent with strong baselines that use no language model, publish what
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, and its tuning on dev is
-ending. On earlier versions of the dev cases it was right on 77 % with Claude Sonnet 5.5 and 65 % with Claude Opus
-5.5, the model the decision rests on. It has passed its last tuning check, on 32 train cases of the final version, and
-its prompt no longer changes. Nothing has been run on the test split. Next: one last dev run, the final run (4), an
-MCP server and a demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is
-claimed beyond what is tested.
+**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, its tuning is over and it
+is frozen. It is right on 88 % of the dev cases, level with the best baseline, for about 0.08 USD and 35 seconds a
+case. Nothing has been run on the test split, which decides. Next: the final run (4), an MCP server and a demo page
+(5), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what is tested.
 
 ## How this was built
 

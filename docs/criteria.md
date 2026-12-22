@@ -456,5 +456,10 @@ quiet, so C2's margin here says less about real use than its score suggests.
 
 **Result of the last check (2026-12-21, commit `7d89701`): passed.** All 32 cases were answered. The right cause was ranked first
 on 10 of the 16 small faults (8 needed), and a fault on 1 of the 16 quiet cases (2 allowed). The prompt does not change any
-more. Next come the last full dev run and the freeze (addendum 7). What the pass does and does not say is in
-`docs/decisions.md`.
+more. What the pass does and does not say is in `docs/decisions.md`.
+
+**Last dev run and freeze (2026-12-21).** C5 on Opus 5.5 at medium effort, 60 dev cases, run once: 88 % top-1 [80, 100], 95 %
+top-3, no false cause. As addendum 7 says, the prompt, the tools, the measures and the settings (medium effort, at most
+12 turns and 32,000 output tokens a call) are now **frozen as they stand in commit `7d89701`**, and so are the cases. Only a
+fault that stops a run may still be repaired, and it would be written here. The candidates are next scored on the test
+split, once.
