@@ -185,7 +185,7 @@ they cite and the question, not against all the material in their first message.
 Every investigation writes `runs/agent/<run>/traces/<case>.jsonl`: the system prompt and tools once, then every
 message sent (the request, results, reminders), every response (content with the thinking summaries, stop reason, usage, cost, time), every tool call (input, result or
 error, time), every guardrail verdict, and how it ended. Failures are classified from these files without calling
-the model again (`docs/failures.md`, after the dev runs).
+the model again (`docs/failures.md`, `tools/measure_runs.py`).
 
 ## 8. Running it
 
