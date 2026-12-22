@@ -93,9 +93,9 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.analysis` | The twelve tools the agent calls, on one meter and its reference | synthetic buildings with injected faults |
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
 | `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
-| `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, kinds of failure, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
+| `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, kinds of failure, a judge of explanations measured against the owner, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-285 tests, ruff and pyright (with pandas-stubs) on every push.
+306 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
