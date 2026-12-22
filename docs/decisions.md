@@ -653,3 +653,17 @@ with the expected one.
   print the one expectation of addendum 11, and that train runs be readable, so that the counts of `docs/failures.md` can be reproduced. A second one
   had answers without a tool call taken out of the tool-call groups, before a lost answer could land in "up to 8" on test.
 - **Charts are written as SVG by hand**, 100 lines, rather than adding a plotting library for two figures.
+
+## The judge of explanations
+
+Addendum 12, with `edrift.bench.judge`, `claude_code` and `sheet`, and `tools/judge_reports.py`. No report has been scored yet.
+
+- **A model's opinion is worth what its agreement with a person is worth.** So the owner scores the same 40 reports, blind, and the
+  bar for quoting the model alone is written before either has scored one.
+- **On the Claude plan, through Claude Code.** The owner asked for the plan's included usage rather than API credit. That suits the judge, one
+  text in and five scores out. It does not suit the agent, whose loop, tools and settings are what the benchmark measures.
+- **The plan is checked before the first call.** The first trial of the MCP server was billed to API credit without a word, because Claude Code
+  had fallen back on another sign-in. Here only a short list of environment variables is passed on, so no key can win over the plan,
+  and `claude auth status` must name one. What cannot be seen from here: whether extra usage is turned on, which bills calls past the
+  plan's limits.
+- **A local page as scoring sheet**, rather than a spreadsheet: the levels sit next to each report, and nothing leaves the computer.

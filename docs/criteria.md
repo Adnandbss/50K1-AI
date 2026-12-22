@@ -585,3 +585,29 @@ takes no option, and refuses to run until C5 and C0 on Opus are complete.
   comparison of settings.
 
 Any other reading of the test run's failures will be labelled as made after the results.
+
+## Addendum 12 (2026-12-21): how the explanations are judged
+
+Written before any report was scored by anyone and before any candidate was run on the test split. It decides nothing about R1 to R4.
+Addenda 3 and 10 promise that 40 reports are scored by the project owner and by a language model, and that Cohen's kappa says how
+far they agree. This is how (`edrift.bench.judge`, `tools/judge_reports.py`).
+
+- **What is scored** is the explanation, not the cause: accuracy already measures the cause. Neither scorer is told the right one. Both
+  see the same things and nothing else: the request, the site's documents, the delivered report, and the values it cites. Neither
+  sees what the report leaves out of its tools' results: an omission can only be noticed from the report itself.
+- **Five questions**, each scored 0, 1 or 2 with the three levels written out: support for the first cause, other causes dealt with, checks
+  on site, clarity and honesty, and overall, "would you act on this report as it stands?"
+- **The figure that counts** is kappa on the overall question, with linear weights (a gap of two counts twice a gap of one) and a 95 %
+  interval that resamples buildings. The four others are reported beside it, with the share of identical scores and how many 0, 1 and
+  2 each gave: when nearly all scores are the same, kappa is low whatever the agreement, or cannot be computed.
+- **What it allows**: if that kappa is 0.6 or more and its interval stays above 0, the model's scores may be quoted for reports the owner did
+  not score. Otherwise only the owner's are quoted, and the disagreement is reported.
+- **The model** is `claude-sonnet-5-5` at medium effort: not the model that wrote the reports. It scores each report once. A
+  reply without five valid scores is asked again, twice at most; a report still without scores is left out and counted.
+- **It is called through Claude Code, on the owner's Claude plan**, not on API credit: no tool, none of the user's settings, only our
+  instructions and one report. This replaces the 3 USD of addendum 10. The benchmarked agent stays on the API.
+- **Independence**: the script never prints the model's scores before the owner's are complete, and the owner scores the 40 reports before
+  reading anything per case about the test run (`tools/score_runs.py` and `tools/measure_runs.py` name cases).
+- **A trial on dev comes first**, on the first 12 diagnoses of the final dev run. The questions and the instructions may change after it, for
+  instance if a question is understood in two ways. Their final version is named here, by commit, before the test run. Twelve
+  reports are too few to conclude on the agreement.

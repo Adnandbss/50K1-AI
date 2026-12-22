@@ -77,7 +77,7 @@ class Facts:
     """the right cause was considered, and listed among the causes ruled out"""
 
 
-def _events(trace: Path | None) -> list[dict[str, Any]]:
+def read_trace(trace: Path | None) -> list[dict[str, Any]]:
     if trace is None or not trace.is_file():
         return []
     events = []
@@ -89,7 +89,7 @@ def _events(trace: Path | None) -> list[dict[str, Any]]:
     return events
 
 
-def _last_report(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+def last_report(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
     calls = [b for e in events if e["event"] == "response" for b in e["content"] if b.get("type") == "tool_use"]
     reports = [b["input"] for b in calls if b.get("name") == "submit_report" and isinstance(b.get("input"), dict)]
     return reports[-1] if reports else None
@@ -97,11 +97,11 @@ def _last_report(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
 
 def facts(case: Case, trace: Path | None) -> Facts:
     """Read once per case, right or wrong. C0 and C3 call no tool: for them the facts about tools are None."""
-    events = _events(trace)
+    events = read_trace(trace)
     tools = [e for e in events if e["event"] == "tool"]
     fault = case.expected in FAULTS
     episodes = next((e["result"]["episodes"] for e in tools if e["name"] == "list_drifts" and e["ok"]), None)
-    report = _last_report(events)
+    report = last_report(events)
     written, rejected = "", list[Any]()
     if report is not None:
         reasons = [str(h.get("reasoning", "")) for h in report.get("hypotheses", [])]
