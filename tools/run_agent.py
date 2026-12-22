@@ -41,7 +41,7 @@ from edrift.bench import final
 from edrift.bench.answer import Answer
 from edrift.bench.candidates.llm import NAMES, Kind, run_case, setup
 from edrift.bench.cases import Case, CaseData, Host, host, materialize
-from edrift.bench.cost import BudgetExceeded, CostMeter, price_of, worst_case
+from edrift.bench.cost import BudgetExceeded, CostMeter, NotSignedIn, check_signed_in, price_of, worst_case
 from edrift.bench.score import score_all, summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +61,16 @@ def first_reservation(kind: Kind, case: Case, data: CaseData, cfg: AgentConfig) 
     return tokens, worst_case(s.cfg.model, tokens, s.cfg.max_tokens, session.fallbacks)
 
 
+def signed_in_client() -> anthropic.Anthropic:
+    """The API client; stops here without a working sign-in, before a call that never leaves is booked as spent."""
+    client = anthropic.Anthropic(max_retries=4)
+    try:
+        check_signed_in(client)
+    except NotSignedIn as e:
+        sys.exit(str(e))
+    return client
+
+
 def make_final_run(
     kind: Kind, cases: list[Case], cfg: AgentConfig, run: str, part: tuple[int, int] | None, max_usd: float
 ) -> bool:
@@ -68,7 +78,7 @@ def make_final_run(
     final_run = final.FinalRun(ROOT / "runs" / "agent", run, part, print)
     by_id = {c.case_id: c for c in cases}
     hosts: dict[str, Host] = {}
-    client = anthropic.Anthropic(max_retries=4)
+    client = signed_in_client()
     meter = CostMeter()
     spent_before = meter.spent
 
@@ -180,7 +190,7 @@ def main() -> None:
     if errors_file.is_file():
         errors_file.unlink()  # it lists this invocation's failures; a failed case has no answer and is run again
     cases = [c for c in cases if c.case_id not in answered]
-    client = anthropic.Anthropic(max_retries=4)
+    client = signed_in_client()
     meter = CostMeter()
     out.mkdir(parents=True, exist_ok=True)
     spent_before = meter.spent

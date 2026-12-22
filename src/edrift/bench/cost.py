@@ -33,6 +33,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx2
+from anthropic import Anthropic, AnthropicError
+
 HARD_CAP_USD = 100.0
 LEDGER = Path(__file__).resolve().parents[3] / "runs" / "cost_ledger.jsonl"
 CACHE_WRITE_5M = 1.25
@@ -122,6 +125,27 @@ def cost(model: str, usage: Usage) -> float:
         + usage.cache_creation_1h_input_tokens * p.input * CACHE_WRITE_1H
         + usage.output_tokens * p.output
     ) / 1e6
+
+
+class NotSignedIn(RuntimeError):
+    pass
+
+
+def check_signed_in(client: Anthropic) -> None:
+    """Raise unless the client has a credential that works out to a token. To be called before the first reservation: a
+    call that fails for want of one never leaves the computer, but the meter could not know and would book its worst
+    case. No model is called; a stored sign-in may be renewed, as before any call."""
+    if client.api_key or client.auth_token:
+        return
+    how = "sign in with `ant auth login`, or set ANTHROPIC_API_KEY where this program starts"
+    if client.credentials is None:
+        raise NotSignedIn(f"no Anthropic credential found: {how}")
+    try:
+        client.credentials()
+    except (AnthropicError, OSError, ValueError, httpx2.HTTPError) as e:
+        raise NotSignedIn(
+            f"the stored Anthropic sign-in could not be used ({type(e).__name__}): check the connection, or {how}"
+        ) from e
 
 
 class CostMeter:

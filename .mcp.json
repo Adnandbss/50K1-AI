@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "edrift": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--extra", "mcp", "edrift-mcp"],
+      "env": { "PYTHONPATH": "src" }
+    }
+  }
+}

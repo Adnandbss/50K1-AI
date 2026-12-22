@@ -12,7 +12,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra mcp
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright

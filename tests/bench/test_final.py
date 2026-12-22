@@ -219,7 +219,7 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., int
     monkeypatch.setattr(tool, "host", lambda building: None)
     monkeypatch.setattr(tool, "materialize", lambda case, host: None)
     monkeypatch.setattr(tool, "first_reservation", lambda *_: (1000, 1.0))
-    monkeypatch.setattr(tool.anthropic, "Anthropic", lambda **_: None)
+    monkeypatch.setattr(tool, "signed_in_client", lambda: None)
     meter = SimpleNamespace(spent=0.0)
     monkeypatch.setattr(tool, "CostMeter", lambda: meter)
 
@@ -237,6 +237,14 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., int
         return 0
 
     return run
+
+
+def test_without_a_sign_in_the_runner_stops_before_booking_a_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = load_tool("run_agent")
+    nobody = SimpleNamespace(api_key=None, auth_token=None, credentials=None)
+    monkeypatch.setattr(tool.anthropic, "Anthropic", lambda **_: nobody)
+    with pytest.raises(SystemExit, match="ant auth login"):
+        tool.signed_in_client()
 
 
 FINAL_RUN = ("--split", "test", "--final", "--run", "test_c5_opus")
