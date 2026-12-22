@@ -5,12 +5,14 @@ the investigation it is about, so an answer can never come from another file tha
 (r1, r2, ...) as in the agent's loop, errors included, and `check_report` holds a report written by the host's model to
 the guardrail the agent's own reports go through: evidence copies the results, and every number is found in them.
 
-The analysis tools are the agent's, called as they are; nothing here changes what they compute.
+The analysis tools are the agent's, called as they are; nothing here changes what they compute. They were built on
+hourly data and call "per hour" what is per reading, so a finer file is summed to hourly values before they see it.
 """
 
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -18,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pandas as pd
 from python_calamine import CalamineError
 
 from edrift.agent import prompts
@@ -28,12 +31,22 @@ from edrift.analysis.context import Document
 from edrift.analysis.workspace import ToolError
 from edrift.bench.cases import QUESTION, CaseData, Request
 from edrift.data.ingest import ingest
+from edrift.data.site import Site
 
 JsonObject = dict[str, Any]
 FILE_TYPES = (".csv", ".txt", ".tsv", ".xlsx", ".xls", ".xlsm")
 DEFAULT_PERIOD = timedelta(weeks=6)
 """the investigated period when none is given: the last six weeks of the file"""
 SEARCH_RESULTS = 5
+
+HOUR = pd.Timedelta(hours=1)
+SITE_ID = "this site"
+"""in the question instead of the file's name: a report may repeat the question's figures, and a name can hold any"""
+NO_OCCUPANCY = (
+    "the reference could not tell occupied from idle hours (usual without an outdoor temperature), so every hour "
+    "counts as idle: ignore the occupied and unoccupied figures of gap_by_hour and night_baseload, and use the gap by "
+    "hour and day type instead"
+)
 
 INVESTIGATION: JsonObject = {"type": "string", "description": "the investigation's id, as load_file gave it (i1, ...)"}
 LOAD_FILE = ToolSpec(
@@ -57,7 +70,7 @@ LOAD_FILE = ToolSpec(
                 "type": "string",
                 "description": "last local day to investigate, YYYY-MM-DD; without start and end, the last six weeks",
             },
-            "meter": {"type": "string", "description": "which meter, if the file has several (default: electricity)"},
+            "meter": {"type": "string", "description": "which meter, by name or column, if there are several"},
             "notes_path": {
                 "type": "string",
                 "description": "optional CSV of work orders, calendar entries or operator notes, with columns date "
@@ -143,19 +156,22 @@ class Desk:
         file = _readable(path)
         code = country.strip().upper() or None
         try:
-            site, found = ingest(file, timezone, code)
+            raw, found = ingest(file, timezone, code, site_id=SITE_ID)
         except (ValueError, OSError, CalamineError) as e:  # not a meter export, not allowed to read it, damaged
             raise ToolError(f"{file.name} cannot be used: {e}") from e
+        site = hourly(raw)
         index = site.local_index()
-        last = index[-1].date()
+        until = index[-1] + site.interval
+        last = until.date() - timedelta(days=1)  # the last whole day
         if bool(start.strip()) != bool(end.strip()):
             raise ToolError("give both start and end, or neither for the last six weeks of the file")
         first_day = _day(start, "start") if start.strip() else last - DEFAULT_PERIOD + timedelta(days=1)
         last_day = _day(end, "end") if end.strip() else last
-        meters = site.meta.primary_meters
-        name = meter.strip() or ("electricity" if "electricity" in meters else next(iter(meters)))
+        if first_day <= index[-1].date() and last_day >= index[0].date():  # the question names days there are data for
+            first_day, last_day = max(first_day, index[0].date()), min(last_day, index[-1].date())
+        name = _meter_key(meter.strip(), site)
         question = QUESTION.format(meter=name, site=site.meta.site_id, start=first_day, end=last_day)
-        freeze = (index[-1] + site.interval).tz_convert("UTC").to_pydatetime()
+        freeze = until.tz_convert("UTC").to_pydatetime()
         request = Request(site_id=site.meta.site_id, meter=name, period_start=first_day, period_end=last_day,
                           freeze=freeze, question=question)  # fmt: skip
         notes = read_notes(_readable(notes_path), timezone) if notes_path.strip() else []
@@ -167,6 +183,11 @@ class Desk:
         ident = f"i{len(self.investigations) + 1}"
         self.investigations[ident] = Investigation(data, box)
         assumptions = list(found.assumptions)
+        if raw.interval < HOUR:
+            assumptions.append(f"readings every {found.interval_minutes:g} minutes were summed to hours; an hour with "
+                               "one of them missing is left out")  # fmt: skip
+        if not ws.model.occupied.any():
+            assumptions.append(NO_OCCUPANCY)
         if holiday_calendar(code) is None:
             assumptions.append("no public-holiday calendar for this site: a holiday is read as an ordinary day, so it "
                                "shows as a drop on a building that closes")  # fmt: skip
@@ -174,8 +195,9 @@ class Desk:
             "investigation": ident,
             "question": question,
             "meter": name,
-            "meters_in_file": sorted(meters),
-            "data": f"{index[0]:%Y-%m-%d} to {last:%Y-%m-%d}, every {found.interval_minutes:g} minutes",
+            "meters_in_file": site.meta.primary_meters,
+            "data": f"{index[0]:%Y-%m-%d %H:%M} to {until:%Y-%m-%d %H:%M} local time",
+            "minutes_between_readings": found.interval_minutes,
             "investigated_period": ws.describe(ws.period),
             "reference_period": reference,
             "documents": len(notes),
@@ -192,6 +214,31 @@ class Desk:
             "columns": [c.model_dump(mode="json", exclude_none=True) for c in found.columns],
             "how_to_report": HOW_TO_REPORT,
         }
+
+
+def hourly(site: Site) -> Site:
+    """Quarter-hours and the like, summed to local clock hours. An hour with a reading missing is missing: a partial sum
+    would look like a drop."""
+    if site.interval >= HOUR:
+        return site
+    per_hour, rest = divmod(HOUR, site.interval)
+    if rest:
+        raise ToolError(f"readings every {site.interval} do not add up to hours")
+    first = site.local_index()[0]
+    past = (first.tz_localize(None) - first.tz_convert("UTC").tz_localize(None)) % HOUR  # e.g. 30 min in India
+    slots = {"rule": "h", "offset": past, "origin": "epoch"}
+    energy = site.energy.resample(**slots).sum(min_count=int(per_hour))
+    weather = site.weather.resample(**slots).mean()
+    return Site(meta=site.meta, energy=energy, weather=weather, interval=HOUR)
+
+
+def _meter_key(asked: str, site: Site) -> str:
+    """The meter's key in the site, from its key or its column header, in any case; as asked if there is none."""
+    meters = site.meta.primary_meters
+    if not asked:
+        return "electricity" if "electricity" in meters else next(iter(meters))
+    same = asked.casefold()
+    return next((k for k, column in meters.items() if same in (k.casefold(), column.casefold())), asked)
 
 
 def check_report(opened: Investigation, raw: Mapping[str, object]) -> JsonObject:
@@ -232,19 +279,25 @@ def read_notes(file: Path, tz: str) -> list[Document]:
     header = lines[0] if lines else ""
     rows = csv.DictReader(lines, delimiter=max(",;\t", key=header.count), skipinitialspace=True)
     names = {(n or "").strip().lower(): n for n in rows.fieldnames or []}
-    if not {"date", "text"} <= set(names):
-        raise ToolError(f"{file.name}: the notes need a header with the columns date and text (and source, if known)")
+    seen = Counter((n or "").strip().lower() for n in rows.fieldnames or [])
+    if seen["date"] != 1 or seen["text"] != 1 or seen["source"] > 1:
+        raise ToolError(f"{file.name}: the header needs one column date and one text (and source, if known)")
     notes = []
     for row in rows:
+        where = f"{file.name}, line {rows.line_num}"
+        if None in row:
+            raise ToolError(f"{where}: more fields than the header; put a text that holds the separator in quotes")
         text = (row[names["text"]] or "").strip()
         stamp = (row[names["date"]] or "").strip()
         if not text and not stamp:
             continue
+        if not text:
+            raise ToolError(f"{where}: a date without a text")
         try:
             moment = datetime.fromisoformat(stamp)
-        except ValueError:
-            raise ToolError(f"{file.name}, line {rows.line_num}: {stamp!r} is not a date written YYYY-MM-DD") from None
-        moment = moment if moment.tzinfo else moment.replace(tzinfo=ZoneInfo(tz))
+            moment = (moment if moment.tzinfo else moment.replace(tzinfo=ZoneInfo(tz))).astimezone(UTC)
+        except (ValueError, OverflowError):
+            raise ToolError(f"{where}: {stamp!r} is not a date written YYYY-MM-DD") from None
         source = (row[names["source"]] or "").strip() if "source" in names else ""
-        notes.append(Document(date=moment.astimezone(UTC), source=source or "note", text=text))
+        notes.append(Document(date=moment, source=source or "note", text=text))
     return notes

@@ -11,8 +11,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import anyio
+import numpy as np
+import pandas as pd
 import pytest
-from anthropic import Anthropic, APIConnectionError
+from anthropic import Anthropic, APIConnectionError, CredentialsError
 from anthropic.types.beta import BetaMessage
 
 pytest.importorskip("mcp", reason="the server is an optional extra")
@@ -20,10 +22,10 @@ pytest.importorskip("mcp", reason="the server is an optional extra")
 import httpx2
 from mcp import Client, StdioServerParameters
 
-from edrift.agent.tools import NAMES
-from edrift.bench import cost as cost_module
-from edrift.mcp import server as server_module
-from edrift.mcp.desk import Desk, read_notes
+from edrift.agent.tools import DATA_TOOLS, NAMES
+from edrift.bench.cost import CostMeter
+from edrift.data.site import Site, SiteMeta
+from edrift.mcp.desk import Desk, hourly, read_notes
 from edrift.mcp.server import INSTRUCTIONS, PaidAgent, build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -173,12 +175,93 @@ def test_what_cannot_be_answered_is_said_and_the_server_goes_on(tmp_path: Path) 
     talk(scenario)
 
 
+def rebuilt(tmp_path: Path, freq: str = "h", temperature: bool = True, name: str = "meter.csv") -> dict[str, str]:
+    """The example's readings in another file: split into finer steps, or without the temperature."""
+    table = pd.read_csv(METER, sep=";", decimal=",", skiprows=1)
+    stamps = pd.to_datetime(table["Date"], format="%d.%m.%Y %H:%M")
+    table.index = pd.DatetimeIndex(stamps.dt.tz_localize("Europe/Oslo", ambiguous="infer")).tz_convert("UTC")
+    table = table.drop(columns="Date").resample("h").asfreq()
+    parts = 4 if freq == "15min" else 1
+    fine = table.loc[table.index.repeat(parts)]
+    fine.index = pd.date_range(table.index[0], periods=len(fine), freq=freq)
+    fine["Electricity (kWh)"] /= parts
+    if not temperature:
+        fine = fine.drop(columns="Outdoor temp (°C)")
+    fine.dropna().to_csv(tmp_path / name, index_label="Time", date_format="%Y-%m-%dT%H:%M:%S+00:00")
+    return {**OPEN, "path": str(tmp_path / name)}
+
+
+def test_quarter_hours_give_the_same_figures_as_hours(tmp_path: Path) -> None:
+    async def scenario(call: Call, client: Client) -> None:
+        await call("load_file", **rebuilt(tmp_path))
+        fine = await call("load_file", **rebuilt(tmp_path, "15min", name="fine.csv"))
+        assert fine["minutes_between_readings"] == 15 and any("summed to hours" in a for a in fine["assumptions"])
+        for name in DATA_TOOLS:
+            one, two = [(await call(name, investigation=i))["result"] for i in ("i1", "i2")]
+            for result in (one, two):
+                result.pop("attributes", None)  # the file's name
+            assert flat(one) == pytest.approx(flat(two), rel=0.01, abs=0.02), name
+
+    talk(scenario)
+
+
+def flat(node: Any, path: str = "") -> dict[str, float]:
+    if isinstance(node, dict | list):
+        items = node.items() if isinstance(node, dict) else enumerate(node)
+        return {k: v for key, child in items for k, v in flat(child, f"{path}.{key}").items()}
+    return {path: float(node)} if isinstance(node, int | float) else {}
+
+
+def test_an_hour_with_a_missing_quarter_is_missing() -> None:
+    index = pd.date_range("2025-01-01 18:30", periods=16, freq="15min", tz="UTC")  # midnight in India
+    energy = pd.DataFrame({"kWh": [1.0] * 5 + [np.nan] + [1.0] * 10}, index=index)
+    weather = pd.DataFrame({"temp_c": 10.0}, index=index)
+    meta = SiteMeta(site_id="x", source="test", local_tz="Asia/Kolkata", primary_meters={"electricity": "kWh"})
+    site = hourly(Site(meta=meta, energy=energy, weather=weather, interval=pd.Timedelta("15min")))
+    assert [t.hour for t in site.local_index()] == [0, 1, 2, 3] and {t.minute for t in site.local_index()} == {0}
+    assert site.energy["kWh"].fillna(-1).tolist() == [4, -1, 4, 4]
+
+
+def test_without_a_temperature_the_split_by_occupancy_is_called_off(tmp_path: Path) -> None:
+    async def scenario(call: Call, client: Client) -> None:
+        opened = await call("load_file", **rebuilt(tmp_path, temperature=False))
+        said = any("every hour counts as idle" in a for a in opened["assumptions"])
+        gap = await call("gap_by_hour", investigation="i1")
+        assert said == (gap["result"]["occupied_hours_per_week"] == 0) and said
+
+    talk(scenario)
+
+
+def test_the_period_and_the_meter_are_the_ones_meant(tmp_path: Path) -> None:
+    lines = METER.read_text(encoding="utf-8").splitlines(keepends=True)
+    (tmp_path / "4321 kWh.csv").write_text("".join(lines[:-22]), encoding="utf-8")  # stops at 01:00 on the last day
+
+    async def scenario(call: Call, client: Client) -> None:
+        opened = await call("load_file", **{**OPEN, "path": str(tmp_path / "4321 kWh.csv")})
+        assert opened["data"].endswith("2025-03-23 02:00 local time")
+        assert opened["investigated_period"] == "2025-02-09 to 2025-03-22"  # whole days only
+        assert "4321" not in opened["question"]  # a report may repeat the question's figures
+        late = {"start": "2025-03-01", "end": "2025-06-30", "meter": "electricity (KWH)"}
+        clipped = await call("load_file", **{**OPEN, **late})
+        assert clipped["meter"] == "electricity" and "to 2025-03-23." in clipped["question"]
+
+    talk(scenario)
+
+
 def test_notes_are_read_or_refused_whole(tmp_path: Path) -> None:
     file = tmp_path / "notes.csv"
-    file.write_text("\ufeffDate;Text\n2025-01-02T08:30;Pump; swapped\n\n", encoding="utf-8")
+    file.write_text('\ufeffDate;Text\n2025-01-02T08:30;"Pump; swapped"\n\n', encoding="utf-8")
     note = read_notes(file, "Europe/Oslo")[0]
     assert note.date.isoformat() == "2025-01-02T07:30:00+00:00" and note.source == "note"
-    for text, said in (("date,text\n02/01/2025,Pump\n", "line 2"), ("day,what\n", "columns date and text")):
+    assert note.text == "Pump; swapped"
+    for text, said in (
+        ("date,text\n02/01/2025,Pump\n", "line 2"),
+        ("day,what\n", "one column date"),
+        ("date,date,text\n", "one column date"),
+        ("date,text\n2025-01-02,Belt changed, unit left in manual\n", "more fields"),
+        ("date,text\n2025-01-02,\n", "without a text"),
+        ("date,text\n0001-01-01,Pump\n", "line 2"),
+    ):
         file.write_text(text, encoding="utf-8")
         with pytest.raises(ValueError, match=said):
             read_notes(file, "Europe/Oslo")
@@ -191,6 +274,9 @@ class FakeAnthropic:
     def __init__(self, error: Exception | None = None) -> None:
         self.beta = self.messages = self
         self.error = error
+        self.api_key: str | None = "test"
+        self.auth_token: str | None = None
+        self.credentials: Any = None
         self.requests: list[dict[str, Any]] = []
 
     def stream(self, **params: Any) -> Any:
@@ -229,16 +315,17 @@ class _Entered:
         return self.stream.get_final_message()
 
 
-@pytest.fixture
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "runs" / "cost_ledger.jsonl"
-    monkeypatch.setattr(cost_module, "LEDGER", path)
-    monkeypatch.setattr(server_module, "LEDGER", path)
-    return path
+def spent(folder: Path) -> list[dict[str, Any]]:
+    return [json.loads(x) for f in folder.glob("*_ledger.jsonl") for x in f.read_text().splitlines()]
 
 
-def test_the_paid_agent_reports_its_cost_and_stops_at_its_limit(ledger: Path) -> None:
+def paid(folder: Path, max_usd: float, fake: FakeAnthropic) -> Any:
+    return build(PaidAgent(max_usd, lambda: cast(Anthropic, fake), folder))
+
+
+def test_the_paid_agent_reports_its_cost_and_keeps_its_own_ledger(tmp_path: Path) -> None:
     fake = FakeAnthropic()
+    before = CostMeter().spent, CostMeter().reserved
 
     async def scenario(call: Call, client: Client) -> None:
         tool = (await client.list_tools()).tools[-1]
@@ -248,14 +335,41 @@ def test_the_paid_agent_reports_its_cost_and_stops_at_its_limit(ledger: Path) ->
         done = await call("investigate", investigation="i1")
         assert done["report"]["hypotheses"][0]["cause"] == "night_baseload" and done["usd"] > 0
         assert (await call("read_metadata", investigation="i1"))["ref"] == "r2"  # its results stay its own
-        assert "its limit" in await call("investigate", investigation="i1")
 
-    talk(scenario, build(PaidAgent(0.001, lambda: cast(Anthropic, fake))))
-    assert len(fake.requests) == 2 and ledger.is_file()
-    assert len(list((ledger.parent / "mcp").glob("*_i1.jsonl"))) == 1
+    talk(scenario, paid(tmp_path, 1, fake))
+    assert len(fake.requests) == 2 and len(list(tmp_path.glob("*_1_i1.jsonl"))) == 1
+    assert [e["type"] for e in spent(tmp_path)] == ["reserve", "settle"] * 2
+    assert (CostMeter().spent, CostMeter().reserved) == before
 
 
-def test_an_api_failure_is_told_to_the_host(ledger: Path) -> None:
+def test_the_paid_agent_stops_at_its_limit_even_in_the_middle(tmp_path: Path) -> None:
+    fake = FakeAnthropic()
+
+    async def scenario(call: Call, client: Client) -> None:
+        await call("load_file", **OPEN)
+        for _ in range(2):
+            assert "its limit (--max-usd 0.001)" in await call("investigate", investigation="i1")
+
+    talk(scenario, paid(tmp_path, 0.001, fake))
+    assert len(fake.requests) == 1
+
+
+def test_nothing_is_booked_without_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def expired(**_: object) -> None:
+        raise CredentialsError("refresh token expired")
+
+    async def scenario(call: Call, client: Client) -> None:
+        await call("load_file", **OPEN)
+        assert "ant auth login" in await call("investigate", investigation="i1")
+
+    for credentials in (None, expired):
+        fake = FakeAnthropic()
+        fake.api_key, fake.credentials = None, credentials
+        talk(scenario, paid(tmp_path, 1, fake))
+        assert spent(tmp_path) == [] and fake.requests == []
+
+
+def test_an_api_failure_is_told_to_the_host(tmp_path: Path) -> None:
     down = FakeAnthropic(APIConnectionError(request=httpx2.Request("POST", "https://example.test")))
 
     async def scenario(call: Call, client: Client) -> None:
@@ -263,7 +377,7 @@ def test_an_api_failure_is_told_to_the_host(ledger: Path) -> None:
         assert "could not finish: APIConnectionError" in await call("investigate", investigation="i1")
         assert (await call("compare_period", investigation="i1"))["ref"] == "r1"
 
-    talk(scenario, build(PaidAgent(1.0, lambda: cast(Anthropic, down))))
+    talk(scenario, paid(tmp_path, 1, down))
 
 
 def test_the_program_a_host_starts() -> None:

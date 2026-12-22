@@ -6,6 +6,7 @@ Two ways to investigate:
   and no cost beyond the host's own; the benchmark's scores do not apply, since prompt, loop and model are the host's;
 - **the agent does it**: `investigate` runs the benchmarked agent, unchanged, through the Anthropic API. It costs money
   on the user's account, so the tool exists only when the server is started with `--paid`, and it stops at `--max-usd`.
+  Its spending has a ledger of its own, one per process: the benchmark's budget never sees it.
 
 It runs over stdio only, on the user's computer: files are read where they are, and what a tool returns goes to the
 host's model. Calls run one at a time, in a worker thread, so the connection stays alive during a long one.
@@ -16,9 +17,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from collections.abc import Callable, Mapping
+import os
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -36,10 +39,12 @@ from edrift.agent.report import SUBMIT_TOOL
 from edrift.agent.tools import ToolSpec, schema
 from edrift.agent.trace import Trace
 from edrift.analysis.workspace import ToolError
-from edrift.bench.cost import LEDGER, BudgetExceeded, CostMeter
+from edrift.bench.cost import LEDGER, BudgetExceeded, CostMeter, NotSignedIn, Reservation, check_signed_in
 from edrift.mcp.desk import INVESTIGATION, TOOLS, Desk, Investigation, JsonObject
 
 log = logging.getLogger("edrift.mcp")
+RUNS = LEDGER.parent / "mcp"
+"""traces and ledgers of the paid agent (git-ignored)"""
 
 INSTRUCTIONS = """\
 Find out why a building's energy use drifted, from its meter readings. Start with load_file (it needs the site's \
@@ -59,30 +64,47 @@ INVESTIGATE = ToolSpec(
 )
 
 
+class ServerMeter(CostMeter):
+    """This process's spending, in its own ledger. No call starts once the limit is reached, in the middle of an
+    investigation included, so the limit can only be passed by the last call."""
+
+    def __init__(self, ledger: Path, max_usd: float) -> None:
+        super().__init__()
+        self.ledger, self.max_usd = ledger, max_usd
+
+    def reserve(
+        self, model: str, max_input_tokens: int, max_output_tokens: int, label: str, fallbacks: Sequence[str] = ()
+    ) -> Reservation:
+        if self.spent >= self.max_usd:
+            raise BudgetExceeded(f"this server has spent {self.spent:.2f} USD, its limit (--max-usd {self.max_usd:g})")
+        return super().reserve(model, max_input_tokens, max_output_tokens, label, fallbacks)
+
+
 class PaidAgent:
     """The benchmarked agent (C5: its prompt, tools, loop and settings) on an opened file, within a budget."""
 
-    def __init__(self, max_usd: float, client: Callable[[], Anthropic] = Anthropic) -> None:
-        self.max_usd = max_usd
+    def __init__(self, max_usd: float, client: Callable[[], Anthropic] = Anthropic, folder: Path = RUNS) -> None:
         self.client = client
-        self.meter = CostMeter()
-        self.spent_before = self.meter.spent
+        self.folder = folder
+        self.name = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{os.getpid()}"
+        self.meter = ServerMeter(folder / f"{self.name}_ledger.jsonl", max_usd)
+        self.runs = 0
 
     def run(self, ident: str, opened: Investigation) -> JsonObject:
-        spent = self.meter.spent - self.spent_before
-        if spent >= self.max_usd:
-            raise ToolError(f"this server has spent {spent:.2f} USD, its limit (--max-usd {self.max_usd:g})")
         question = opened.data.request.question
         cfg = AgentConfig()
-        trace = LEDGER.parent / "mcp" / f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{ident}.jsonl"
+        self.runs += 1
+        trace = self.folder / f"{self.name}_{self.runs}_{ident}.jsonl"
         try:
+            client = self.client()
+            check_signed_in(client)
             outcome = investigate(
-                self.client(), cfg, system=prompts.agent_system(True),
+                client, cfg, system=prompts.agent_system(True),
                 tools=[*(s.param() for s in opened.box.specs), SUBMIT_TOOL], request=prompts.agent_request(question),
                 execute=opened.box.run, results={}, tz=opened.box.tz, meter=self.meter, trace=Trace(trace),
                 label=f"mcp {cfg.model} {ident}",
             )  # fmt: skip
-        except (AnthropicError, BudgetExceeded) as e:
+        except (AnthropicError, BudgetExceeded, NotSignedIn) as e:
             raise ToolError(f"the agent could not finish: {type(e).__name__}: {e}") from e
         done = outcome.check
         report = done.report if done and done.ok and outcome.reason == "report" else None
@@ -151,7 +173,7 @@ async def serve(server: Server) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="edrift-mcp", description="50K1 AI's analysis tools as an MCP server (stdio)")
     paid = "also offer `investigate`, which runs the agent through the Anthropic API, at your cost"
-    limit = "with --paid: no new investigation once this process has spent this (default 1)"
+    limit = "with --paid: no new call to the API once this process has spent this (default 1)"
     parser.add_argument("--paid", action="store_true", help=paid)
     parser.add_argument("--max-usd", type=float, default=1.0, help=limit)
     args = parser.parse_args()

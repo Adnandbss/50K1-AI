@@ -95,7 +95,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-254 tests, ruff and pyright (with pandas-stubs) on every push.
+261 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
@@ -139,6 +139,8 @@ The tools run inside Claude Code, Claude Desktop or any MCP client, on a meter e
 `check_report` holds the model's report to the agent's guardrail: evidence copies the results, and every number is
 found in them. The example is an invented office with a known problem (`tools/make_example.py`).
 
+It runs on macOS and Linux, and needs [uv](https://docs.astral.sh/uv/).
+
 - **Claude Code**: open this folder; `.mcp.json` declares the server, and Claude Code asks before starting it.
 - **Claude Desktop**: in Settings, Developer, Edit Config, add this with the path of your clone (and the full path of `uv`
   if it is not found), then restart it:
@@ -148,7 +150,7 @@ found in them. The example is an invented office with a known problem (`tools/ma
     "mcpServers": {
       "edrift": {
         "command": "uv",
-        "args": ["run", "--directory", "/path/to/50K1-AI", "--extra", "mcp", "edrift-mcp"],
+        "args": ["run", "--directory", "/path/to/50K1-AI", "--frozen", "--extra", "mcp", "edrift-mcp"],
         "env": { "PYTHONPATH": "src" }
       }
     }
@@ -159,11 +161,20 @@ What to know before using it:
 
 - **Your data goes to the model.** The file stays on your computer, but what the tools return (figures, column names, the
   notes' text) is sent to the client's model. Check that you may share it.
-- **The benchmark does not describe this mode.** There the prompt, the loop and the settings are the agent's; here they are the client's.
-  To run the agent itself, add `--paid` after `edrift-mcp`: it adds an `investigate` tool that calls the Anthropic API at your
-  cost (about 0.10 USD a time, no new one after 1 USD per session; `--max-usd` changes it).
-- It needs 8 weeks of readings before the period, better 12 months. Only Norway has a public-holiday calendar so far; elsewhere a
-  holiday reads as a working day with little use, and the tool says so.
+- **The benchmark does not describe this mode.** There the prompt, the loop and the settings are the agent's; here they are
+  the client's.
+- **It needs history**: 8 weeks of readings before the period, better 12 months. Readings finer than an hour are summed to
+  hours.
+- **It needs an outdoor temperature to do its best.** Without one, weather is not corrected for and occupied hours cannot
+  be told from idle ones; `load_file` says so.
+- **Only Norway has a public-holiday calendar so far.** Elsewhere a holiday reads as a working day with little use, and
+  `load_file` says so.
+
+**Running the agent itself** is off by default, because it costs money. Add `--paid` after `edrift-mcp`, and sign in with `ant auth
+login` (or set `ANTHROPIC_API_KEY` where the client starts; never write a key in `.mcp.json`, which is committed). An `investigate`
+tool then sends the file's figures and the notes to the Anthropic API. It costs about 0.10 USD a time; no new call starts once the
+session has spent 1 USD (`--max-usd` changes it), so only the last call can pass the limit, by about 2.70 USD at the very worst. A
+trace of each run, with those figures and notes, stays on your computer in `runs/mcp/`.
 
 ## Layout
 

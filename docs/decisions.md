@@ -608,7 +608,7 @@ the agent, its tools and the benchmark are called, not changed, and adding the S
 
 - **The host's model investigates by default, not the agent.** It costs nothing beyond the host, needs no key, and is what an MCP user
   expects. The scores do not carry over, and the README says so. `investigate`, which runs the benchmarked agent, exists only with
-  `--paid`, has its own limit per process, and writes to the same ledger as every other call, so the 100 USD cap still holds.
+  `--paid`, with its own limit and its own ledger per process.
 - **`check_report` was not in the plan.** Without it a host could quote any number: the guardrail is what this project adds
   to a set of tools, so it is offered too. It does not force a host to use it, and it cannot tell a true conclusion from a false one.
 - **Every call names its investigation.** A "current file" kept by the server would let an answer about one site come from another
@@ -616,3 +616,16 @@ the agent, its tools and the benchmark are called, not changed, and adding the S
 - **Low-level SDK server**, because the tools already have exact schemas and descriptions; retyping them as decorated functions
   would make a second copy to keep in step.
 - **stdio only.** No network port, no accounts: a hosted version would mean receiving customers' data, which is another project.
+
+**What the review found** (an independent agent, on the first version), all fixed and tested:
+
+- *Per-hour figures four times too low on 15-minute files.* The tools average per reading and were built on hourly data. They
+  are frozen, so the server now sums finer files to hours first. The benchmark is hourly and not affected.
+- *A call that never left the computer was booked at 2.40 USD.* Without a sign-in, the SDK fails after the meter has reserved
+  the worst case. The server and `tools/run_agent.py` now check the sign-in before anything is reserved; in the final test this
+  could have eaten a run's budget.
+- *The server wrote to the benchmark's ledger*, so using it during the final test could have stopped a run early. It has its own now; the
+  100 USD cap therefore covers the benchmark, not the server.
+- *Figures in a file's name could be repeated in a report as if they had been measured*, a note with an unquoted comma lost its end, and
+  a file without temperature gave occupied and idle figures that meant nothing. The name is no longer in the question, such notes
+  are refused with their line, and the missing split is stated.
