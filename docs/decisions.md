@@ -635,3 +635,17 @@ traced. One comparison misled: night load "up 71 %", against the average of the 
 weather of the period called for 39.61, a rise of 44 %. The report check cannot see this: the number is a true result, only the wrong
 one to quote. The tools are frozen, so the server now says, in the two tools that return both figures and in how to report, to compare
 with the expected one.
+
+## Failures and measures, before the final test
+
+`docs/failures.md` and addendum 11, with `edrift.bench.failures`, `measures` and `charts`, and `tools/measure_runs.py`.
+
+- **Kinds by rule, not by reading.** The plan had categories like "anchored on the detector" and "overconfident". They need a
+  judgement for each case, which would be made knowing the scores. The kinds now follow from the answer and the truth alone; what
+  might explain a miss is a separate list of facts a program can read in the trace, counted on right answers too.
+- **Two ideas were tested on the 48 consumption faults, one held.** Citing the daily error goes with missing the fault (6 of 13 right,
+  against 31 of 35). A large drift of the building's own does not (7 of 10, against 30 of 38), so it is not among the facts.
+- **On dev, stated confidence errs low above 70 %**: 41 of 42 right where 81 % was said on average. Rightly named faults overlap the true
+  window by 88 % [83, 93], and start 1.3 days off (median). Dev is the easier split, and the prompt was written on it.
+- **`tools/score_runs.py` is untouched**: one script gives the verdict, another describes.
+- **Charts are written as SVG by hand**, 100 lines, rather than adding a plotting library for two figures.
