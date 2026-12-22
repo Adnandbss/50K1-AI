@@ -501,5 +501,32 @@ and the repair is written here, since a crippled rival would favour the agent. T
 guardrail are repaired only if a run cannot finish without it. Once the test split is opened, only a fault that stops a
 run is repaired, and the answers already given stand.
 
-**Still to be written here, after the trial and before the test run**: the budget, from the costs measured, and whether
-Opus is run three times too on the 50 cases (the validated text plans it for Sonnet and Haiku only).
+**The trial (2026-12-21).** 35 investigations, 1.74 USD on the ledger. All ended with a delivered report: no tool error, no
+fallback to another model, no failed call. Nothing was repaired. The first report was rejected on 4 of Haiku's 5 cases and
+1 of Sonnet's 5, and each repair turn succeeded; on test, a second rejection would count as an abstention, as written.
+These cases are not a preview of the scores: the documents explain the cause in all ten, and none is a trap.
+
+**Haiku's price, corrected.** Haiku 5.5 costs five times less when a call's prompt holds at most 100,000 tokens. The meter
+charged the higher price always, a margin for the cap that would have made Haiku look dearer than Sonnet, and R3 reads
+costs. Calls now settle at the price their prompt falls under (`bench/cost.py`); all 74 Haiku calls made so far were under
+the limit. On the trial's cases Haiku costs 0.005 USD, not 0.040, against 0.028 for Sonnet. Past ledger lines are not
+rewritten: they overstate spending by 0.49 USD.
+
+**Budget of the test run**, from the costs measured on dev; the 100 USD cap is unchanged. The ledger stands at 22.89 USD.
+
+| Run | Investigations | USD a case | Expected USD |
+|---|---|---|---|
+| C5 on Opus | 150 | 0.084 | 12.6 |
+| C0 on Opus | 150 | 0.028 | 4.2 |
+| C3 on Opus | 150 | 0.068 | 10.3 |
+| C4 on Opus | 150 | 0.087 | 13.0 |
+| C5 on Sonnet, with two repeats of 50 | 250 | 0.028 | 6.9 |
+| C5 on Haiku, with two repeats of 50 | 250 | 0.005 | 1.2 |
+| LLM judge, 40 reports | | | 3.0 |
+| **Total** | | | **51.2** |
+
+That brings the ledger to about 74 USD. Costs other than C5 on Opus come from 5 or 10 cases, so they may be off by a fifth
+or so.
+
+**Still to be written here, before the test run**: whether C5 on Opus is run three times too on the 50 cases, for about
+8.4 USD more (the validated text plans it for Sonnet and Haiku only).
