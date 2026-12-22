@@ -15,11 +15,11 @@ latest invocation only, and the run goes on. The budget cap stops it, and so doe
 (authentication, permission, unknown model, rejected request). The exit code is 1 if a case failed or the run
 stopped on an error; reaching --max-usd is a planned stop (exit 0). An existing run is never overwritten by
 accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again
-(refused on test). An outage (rate limit, overload, lost connection, no credit) stops the run and is not a failure.
+(refused on test).
 
-On the test split (rules in edrift.bench.final): --part K/N takes one case in N, in the folder <run>_K; a case answered
-by any part is never run again; a case that failed three times counts as an abstention; and the expected causes and the
-scores are not shown while it runs. --max-usd counts what every process spends, so parallel parts share one stop.
+On the test split the run follows edrift.bench.final: running the command again continues it; --part K/N takes one case
+in N, in the folder <run>_K; expected causes and scores are not shown. --max-usd counts what every process spends, so
+parallel parts share one stop.
 """
 
 from __future__ import annotations
@@ -59,6 +59,30 @@ def first_reservation(kind: Kind, case: Case, data: CaseData, cfg: AgentConfig) 
     session.add_user(s.request)
     tokens = session.input_estimate()
     return tokens, worst_case(s.cfg.model, tokens, s.cfg.max_tokens, session.fallbacks)
+
+
+def make_final_run(
+    kind: Kind, cases: list[Case], cfg: AgentConfig, run: str, part: tuple[int, int] | None, max_usd: float
+) -> bool:
+    """One run on the test split, by the rules of edrift.bench.final; True when every case has its answer."""
+    final_run = final.FinalRun(ROOT / "runs" / "agent", run, part, print)
+    by_id = {c.case_id: c for c in cases}
+    hosts: dict[str, Host] = {}
+    client = anthropic.Anthropic(max_retries=4)
+    meter = CostMeter()
+    spent_before = meter.spent
+
+    def attempt(case_id: str) -> Answer:
+        case = by_id[case_id]
+        data = materialize(case, hosts.setdefault(case.building, host(case.building)))
+        trace = final_run.folder / "traces" / f"{case_id}.jsonl"
+        answer, outcome = run_case(kind, case, data, client, cfg, meter, trace)
+        if outcome.reason == "truncated":
+            raise RuntimeError("the reply was cut before its end")
+        print(f"{case_id} ({outcome.reason}) {outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns")
+        return answer
+
+    return final_run.carry_out(list(by_id), attempt, lambda: meter.spent - spent_before >= max_usd)
 
 
 def main() -> None:
@@ -128,11 +152,14 @@ def main() -> None:
         for case in cases:
             data = materialize(case, hosts.setdefault(case.building, host(case.building)))
             tokens, reserved = first_reservation(kind, case, data, cfg)
-            print(f"{case.case_id} {case.expected:20s} first request ~{tokens:,} tokens; the meter reserves "
+            expected = "" if final_run else f"{case.expected:20s} "
+            print(f"{case.case_id} {expected}first request ~{tokens:,} tokens; the meter reserves "
                   f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
-    answers_file, errors_file, failures_file = (out / f"{n}.jsonl" for n in ("answers", "errors", "failures"))
+    if final_run:
+        sys.exit(0 if make_final_run(kind, cases, cfg, run, part, max_usd) else 1)
+    answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
     answered: set[str] = set()
     if answers_file.is_file() and answers_file.read_text().strip():
         if args.overwrite:
@@ -159,25 +186,10 @@ def main() -> None:
     spent_before = meter.spent
     answers, outcomes, done = [], [], []
     stopped, failed = False, 0
-
-    def siblings() -> list[Path]:
-        return final.parts(out.parent, run)
-
-    def given_up(case_id: str) -> bool:
-        """On test: a case that failed three times is recorded as an abstention, and not run again."""
-        if final.failures(siblings()).get(case_id, 0) < final.ATTEMPTS:
-            return False
-        with answers_file.open("a", encoding="utf-8") as f:
-            f.write(Answer(case_id=case_id, status="abstain").model_dump_json() + "\n")
-        print(f"{case_id} failed {final.ATTEMPTS} times: it counts as an abstention")
-        return True
-
     for case in cases:
         if meter.spent - spent_before >= max_usd:
             print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {max_usd})")
             break
-        if final_run and (case.case_id in final.answered(siblings()) or given_up(case.case_id)):
-            continue
         data = materialize(case, hosts.setdefault(case.building, host(case.building)))
         try:
             answer, outcome = run_case(kind, case, data, client, cfg, meter, out / "traces" / f"{case.case_id}.jsonl")
@@ -195,29 +207,18 @@ def main() -> None:
             stopped = True
             break
         except Exception as e:  # recorded, and rerun by --resume
-            if final.outage(e):
-                print(f"stopping at {case.case_id}, not counted as a failure: {type(e).__name__}: {e}")
-                stopped = True
-                break
-            failure = json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n"
-            for file in (errors_file, failures_file):
-                with file.open("a", encoding="utf-8") as f:
-                    f.write(failure)
+            with errors_file.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n")
             print(f"{case.case_id} failed: {type(e).__name__}: {e}")
             failed += 1
-            if final_run:
-                given_up(case.case_id)
-            continue
-        if final_run and case.case_id in final.answered(siblings()):
-            print(f"{case.case_id}: another part answered it meanwhile; the first answer stands")
             continue
         answers.append(answer)
         outcomes.append(outcome)
         done.append(case)
         with answers_file.open("a", encoding="utf-8") as f:
             f.write(answer.model_dump_json() + "\n")
-        verdict = "" if final_run else f"expected {case.expected:19s} got {answer.top or answer.status:19s} "
-        print(f"{case.case_id} {verdict}({outcome.reason}) "
+        top = answer.top or answer.status
+        print(f"{case.case_id} expected {case.expected:19s} got {top:19s} ({outcome.reason}) "
               f"{outcome.usd:.4f} USD {outcome.seconds:.0f} s, {outcome.turns} turns, {outcome.tool_calls} tools, "
               f"numbers {answer.numbers_traced}/{answer.numbers_cited}")  # fmt: skip
     if not done:
@@ -229,9 +230,8 @@ def main() -> None:
           f"(max {max(costs):.4f}), median {statistics.median(o.seconds for o in outcomes):.0f} s; "
           f"ends: {ends}; models: {models}")  # fmt: skip
     print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
-    if not final_run:
-        s = summary(score_all(done, answers))
-        print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (scores are compared by tools/score_runs.py)")  # type: ignore[index]
+    s = summary(score_all(done, answers))
+    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (scores are compared by tools/score_runs.py)")  # type: ignore[index]
     if stopped or failed:
         print(
             "; ".join(

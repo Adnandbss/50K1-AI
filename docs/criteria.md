@@ -496,9 +496,16 @@ written, and tried on dev answers, first. On the test split it takes no option.
 - Each candidate answers each case once, with the frozen settings, under the name it is scored by. An answered case is never
   run again and an answer is never discarded. A run may be split in parts to go faster; if two parts answered the same case,
   the first answer stands.
-- A case that fails for a technical reason is tried three times in all, then counts as an abstention and is named.
-- An outage is not a failure of the case: a rate limit, an overload, a lost connection or an exhausted credit stops the run,
-  which is resumed later. A time-out counts as a failure, since a case can cause it.
+- A case can fail for a technical reason: no answer comes back, or the reply is cut before its end. Three failures that count
+  make it an abstention, which is named. Whether a failure counts is decided by what follows, not by its kind:
+  - an error that is surely not the case's (no credit, budget, sign-in, rate limit, overload, lost connection) stops the run and
+    never counts;
+  - any other error counts once the same run has answered a later case, which shows that the service works. If the next case
+    fails too, the run stops and neither failure counts;
+  - cases that failed are tried again after all the others, at least 30 minutes after their last failure. There, each failure
+    counts.
+- A run that stopped is continued by the same command. A given-up case counts for 0 USD
+  and 0 seconds in the means and medians that R3 reads.
 - Expected causes and scores are not shown while a run is made.
 - An answer in which a fallback model took over (the API can rerun a declined call on an older model) counts as the
   candidate's: the fallback is part of the frozen settings. The number of such cases is reported.

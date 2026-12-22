@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -39,15 +38,11 @@ def parts(name: str) -> list[Path]:
     return final.parts(AGENT, name)
 
 
-def read(paths: Sequence[Path]) -> list[Answer]:
-    return [Answer.model_validate_json(line) for p in paths for line in p.read_text().splitlines() if line.strip()]
-
-
 def run_answers(name: str) -> list[Answer]:
     files = [d / "answers.jsonl" for d in parts(name) if (d / "answers.jsonl").is_file()]
     if not files:
         sys.exit(f"no answers for run {name} in {AGENT.relative_to(ROOT)}")
-    return read(files)
+    return final.read_answers(files)
 
 
 def leave_out_unfinished(case_ids: list[str], names: dict[str, str], repeats: dict[str, list[str]]) -> dict[str, int]:
@@ -131,7 +126,7 @@ def main() -> None:
     if args.split == "test":
         files["c2t_train_only"] = "c2t_gbdt_text_train_only"
     for c, f in files.items():
-        answers[c] = read([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
+        answers[c] = final.read_answers([ROOT / "runs" / f"answers_{f}_{args.split}.jsonl"])
     if args.subset:
         answers = {c: [a for a in v if a.case_id in wanted] for c, v in answers.items()}
     if extra := {c for c, v in answers.items() if {a.case_id for a in v} - wanted}:
@@ -152,9 +147,10 @@ def main() -> None:
     for c, missing in unfinished.items():
         print(f"UNFINISHED, left out: {c}, {missing} answers missing")
     for c, n in names.items():
-        counts = final.failures(parts(n))
         if lost := [
-            a.case_id for a in answers[c] if a.status == "abstain" and counts.get(a.case_id, 0) >= final.ATTEMPTS
+            a.case_id
+            for a in answers[c]
+            if a.status == "abstain" and final.counted(parts(n), a.case_id) >= final.ATTEMPTS
         ]:
             print(f"{c}: given up after {final.ATTEMPTS} failures, counted as abstentions: {', '.join(lost)}")
     print()
