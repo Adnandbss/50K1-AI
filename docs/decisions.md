@@ -600,3 +600,19 @@ misses 4 of the same 7.
 5.03 USD (0.084 per case, median 35 s, longest 74 s). The ledger stands at 21.15 USD, of which 18.46 is measured use
 (2.69 was booked for the call cut when the credit ran out). At this price C5 on the test split
 costs about 13 USD, against the 40 budgeted.
+
+## The MCP server, before the final test
+
+Built on its own branch while the final test waits. The plan had it after that test; nothing in the test depends on it:
+the agent, its tools and the benchmark are called, not changed, and adding the SDK (`mcp` 2.4.0, an optional extra) changed no locked version.
+
+- **The host's model investigates by default, not the agent.** It costs nothing beyond the host, needs no key, and is what an MCP user
+  expects. The scores do not carry over, and the README says so. `investigate`, which runs the benchmarked agent, exists only with
+  `--paid`, has its own limit per process, and writes to the same ledger as every other call, so the 100 USD cap still holds.
+- **`check_report` was not in the plan.** Without it a host could quote any number: the guardrail is what this project adds
+  to a set of tools, so it is offered too. It does not force a host to use it, and it cannot tell a true conclusion from a false one.
+- **Every call names its investigation.** A "current file" kept by the server would let an answer about one site come from another
+  once two are open.
+- **Low-level SDK server**, because the tools already have exact schemas and descriptions; retyping them as decorated functions
+  would make a second copy to keep in step.
+- **stdio only.** No network port, no accounts: a hosted version would mean receiving customers' data, which is another project.

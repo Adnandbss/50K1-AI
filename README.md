@@ -68,9 +68,9 @@ compare the agent with strong baselines that use no language model, publish what
   injected faults. Reviews on real data caught tools returning wrong numbers without an error (public holidays read
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
-**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, its tuning is over and it
+**Status:** phases 0 to 3 of 7 done, plus raw-file ingestion and the MCP server from phase 5. The agent runs, its tuning is over and it
 is frozen. It is right on 88 % of the dev cases, level with the best baseline run so far, for about 0.08 USD and 35
-seconds a case. Nothing has been run on the test split, which decides. Next: the final run (4), an MCP server and a
+seconds a case. Nothing has been run on the test split, which decides. Next: the final run (4), a
 demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
 is tested.
 
@@ -92,9 +92,10 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.drift` | Drift episodes (weekly, and daily from hourly data) | parity with v1; synthetic tests |
 | `edrift.analysis` | The twelve tools the agent calls, on one meter and its reference | synthetic buildings with injected faults |
 | `edrift.agent` | The agent: a hand-written loop on the Messages API (Claude Opus 5.5, adaptive thinking, strict tools, prompt caching, server-side fallbacks), the report and its evidence guardrail, traces | a scripted fake client returning real SDK messages; no API call in CI |
+| `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-245 tests, ruff and pyright (with pandas-stubs) on every push.
+254 tests, ruff and pyright (with pandas-stubs) on every push.
 
 ## Domain notes
 
@@ -128,6 +129,42 @@ Drammen under CC BY 4.0, see `tests/fixtures/README.md`), so CI checks parity on
 On macOS, if `uv run` says `No module named 'edrift'`, the editable install's `.pth` file got the hidden flag
 (Python 3.12 skips hidden `.pth` files): `chflags nohidden .venv/lib/python3.12/site-packages/*.pth`.
 
+## Use it on your own file (MCP server)
+
+The tools run inside Claude Code, Claude Desktop or any MCP client, on a meter export from your own computer:
+
+> Investigate `examples/office_meter.csv` (Europe/Oslo, Norway), with the notes in `examples/office_notes.csv`.
+
+`load_file` reads the export and lists every assumption it made, the twelve analysis tools do the measuring, and
+`check_report` holds the model's report to the agent's guardrail: evidence copies the results, and every number is
+found in them. The example is an invented office with a known problem (`tools/make_example.py`).
+
+- **Claude Code**: open this folder; `.mcp.json` declares the server, and Claude Code asks before starting it.
+- **Claude Desktop**: in Settings, Developer, Edit Config, add this with the path of your clone (and the full path of `uv`
+  if it is not found), then restart it:
+
+  ```json
+  {
+    "mcpServers": {
+      "edrift": {
+        "command": "uv",
+        "args": ["run", "--directory", "/path/to/50K1-AI", "--extra", "mcp", "edrift-mcp"],
+        "env": { "PYTHONPATH": "src" }
+      }
+    }
+  }
+  ```
+
+What to know before using it:
+
+- **Your data goes to the model.** The file stays on your computer, but what the tools return (figures, column names, the
+  notes' text) is sent to the client's model. Check that you may share it.
+- **The benchmark does not describe this mode.** There the prompt, the loop and the settings are the agent's; here they are the client's.
+  To run the agent itself, add `--paid` after `edrift-mcp`: it adds an `investigate` tool that calls the Anthropic API at your
+  cost (about 0.10 USD a time, no new one after 1 USD per session; `--max-usd` changes it).
+- It needs 8 weeks of readings before the period, better 12 months. Only Norway has a public-holiday calendar so far; elsewhere a
+  holiday reads as a working day with little use, and the tool says so.
+
 ## Layout
 
 ```
@@ -137,6 +174,9 @@ src/edrift/drift/      drift episodes (weekly, and daily from hourly data)
 src/edrift/analysis/   the twelve analysis tools
 src/edrift/bench/      faults, context logs, cases, scoring, cost cap, baseline candidates
 benchmark/cases/       the generated cases and their fingerprints
+src/edrift/agent/      the agent: loop, tools, report and its guardrail, prompts, traces
+src/edrift/mcp/        the MCP server
+examples/              an invented office to try it on
 tools/                 case and feature generation, baselines, audits, measurements
 docs/criteria.md       success criteria, validated before any result, and their dated addenda
 docs/decisions.md      what was decided and why, including what each review found
