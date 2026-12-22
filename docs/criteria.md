@@ -462,4 +462,5 @@ more. What the pass does and does not say is in `docs/decisions.md`.
 top-3, no false cause. As addendum 7 says, the prompt, the tools, the measures and the settings (medium effort, at most
 12 turns and 32,000 output tokens a call) are now **frozen as they stand in commit `7d89701`**, and so are the cases. Only a
 fault that stops a run may still be repaired, and it would be written here. The candidates are next scored on the test
-split, once.
+split, once. Before that, an addendum completes this freeze: the baselines, the scorer, the guardrail, the one-call
+prompts, the settings of the other models, the cases run three times and the budget.

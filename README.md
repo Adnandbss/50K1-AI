@@ -69,9 +69,10 @@ compare the agent with strong baselines that use no language model, publish what
   as a 50 % drop, a share of 9,167 % on a near-zero gap, 0 kWh reported over missing data); all are fixed and tested.
 
 **Status:** phases 0 to 3 of 7 done, plus raw-file ingestion from phase 5. The agent runs, its tuning is over and it
-is frozen. It is right on 88 % of the dev cases, level with the best baseline, for about 0.08 USD and 35 seconds a
-case. Nothing has been run on the test split, which decides. Next: the final run (4), an MCP server and a demo page
-(5), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what is tested.
+is frozen. It is right on 88 % of the dev cases, level with the best baseline run so far, for about 0.08 USD and 35
+seconds a case. Nothing has been run on the test split, which decides. Next: the final run (4), an MCP server and a
+demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
+is tested.
 
 ## How this was built
 
