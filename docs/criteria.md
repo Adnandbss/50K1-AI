@@ -498,14 +498,16 @@ written, and tried on dev answers, first. On the test split it takes no option.
   the first answer stands.
 - A case can fail for a technical reason: no answer comes back, or the reply is cut before its end. Three failures that count
   make it an abstention, which is named. Whether a failure counts is decided by what follows, not by its kind:
-  - an error that is surely not the case's (no credit, budget, sign-in, rate limit, overload, lost connection) stops the run and
-    never counts;
-  - any other error counts once the same run has answered a later case, which shows that the service works. If the next case
-    fails too, the run stops and neither failure counts;
+  - an error that is surely not the case's (no credit, budget, sign-in, unknown model, rate limit, overload or
+    unavailable service, lost connection) stops the run and never counts;
+  - any other error (a refused request, a server error, a time-out, a bug) counts if the next case tried by the same command
+    is answered, which shows that the service works. If the next case fails too, the run stops and neither failure counts;
+    if none follows, the failure does not count;
   - cases that failed are tried again after all the others, at least 30 minutes after their last failure. There, each failure
-    counts.
+    counts, without that proof. Known limit: a server incident lasting over several of these retries could make an abstention
+    of a case that had already failed.
 - A run that stopped is continued by the same command. A given-up case counts for 0 USD
-  and 0 seconds in the means and medians that R3 reads.
+  and 0 seconds in the means and medians that R3 reads, and the cost of failed attempts is on the ledger only.
 - Expected causes and scores are not shown while a run is made.
 - An answer in which a fallback model took over (the API can rerun a declined call on an older model) counts as the
   candidate's: the fallback is part of the frozen settings. The number of such cases is reported.
