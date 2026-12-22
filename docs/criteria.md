@@ -541,17 +541,18 @@ rewritten: they overstate spending by 0.49 USD.
 
 | Run | Investigations | USD a case | Expected USD |
 |---|---|---|---|
-| C5 on Opus | 150 | 0.084 | 12.6 |
+| C5 on Opus, with two repeats of 50 | 250 | 0.084 | 21.0 |
 | C0 on Opus | 150 | 0.028 | 4.2 |
 | C3 on Opus | 150 | 0.068 | 10.3 |
 | C4 on Opus | 150 | 0.087 | 13.0 |
 | C5 on Sonnet, with two repeats of 50 | 250 | 0.028 | 6.9 |
 | C5 on Haiku, with two repeats of 50 | 250 | 0.005 | 1.2 |
 | LLM judge, 40 reports | | | 3.0 |
-| **Total** | | | **51.2** |
+| **Total** | | | **59.6** |
 
-That brings the ledger to about 74 USD. Costs other than C5 on Opus come from 5 or 10 cases, so they may be off by a fifth
+That brings the ledger to about 82 USD. Costs other than C5 on Opus come from 5 or 10 cases, so they may be off by a fifth
 or so.
 
-**Still to be written here, before the test run**: whether C5 on Opus is run three times too on the 50 cases, for about
-8.4 USD more (the validated text plans it for Sonnet and Haiku only).
+**C5 on Opus is repeated too** (project owner's decision, 2026-12-21, before any test answer): two more runs on the same 50 cases
+as Sonnet and Haiku, reported as pass^3. The validated text planned it for those two only, but R1 rests on Opus. The repeats
+decide nothing: R1 to R3 read the main run.
