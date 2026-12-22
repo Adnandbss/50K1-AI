@@ -7,14 +7,16 @@
 for the first call (computed exactly as the loop computes it), to size a run before paying for it. A paid run
 needs credentials (`ant auth login`, or ANTHROPIC_API_KEY); it stops before a case once this run has spent --max-usd,
 and every call still goes through the ledger's 100 USD cap. The dev split is the default; the test split is for the
-final evaluation (phase 4) and needs --final.
+final evaluation (phase 4) and needs --final, --max-usd and the run name it is scored under (edrift.bench.final).
 
 Answers go to runs/agent/<run>/answers.jsonl, one trace per case to runs/agent/<run>/traces/<case>.jsonl. A case
 that fails (an API error after the SDK's retries, a bug) is written to errors.jsonl, which lists the failures of the
 latest invocation only, and the run goes on. The budget cap stops it, and so does an error that would fail every case
 (authentication, permission, unknown model, rejected request). The exit code is 1 if a case failed or the run
 stopped on an error; reaching --max-usd is a planned stop (exit 0). An existing run is never overwritten by
-accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again.
+accident: --resume runs only the cases it has no answer for (failed cases included), --overwrite starts it again
+(refused on test). failures.jsonl keeps every failure of every invocation: --give-up calls nothing, and records an
+abstention for each case that failed three times.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ import anthropic
 
 from edrift.agent.loop import FALLBACKS, AgentConfig, Effort, Session
 from edrift.agent.trace import Trace
+from edrift.bench import final
 from edrift.bench.answer import Answer
 from edrift.bench.candidates.llm import NAMES, Kind, run_case, setup
 from edrift.bench.cases import Case, CaseData, Host, host, materialize
@@ -63,13 +66,15 @@ def main() -> None:
     parser.add_argument("--final", action="store_true", help="required to run on the test split (phase 4)")
     parser.add_argument("--cases", type=int, default=None, help="the first N cases of the split")
     parser.add_argument("--case-ids", nargs="*", default=None)
-    parser.add_argument("--max-usd", type=float, default=1.0, help="stop before a case once this run spent this")
+    parser.add_argument("--max-usd", type=float, default=None,
+                        help="stop before a case once this run spent this (default 1; required on test)")  # fmt: skip
     parser.add_argument("--max-tokens", type=int, default=32000)
     parser.add_argument("--max-turns", type=int, default=12)
     parser.add_argument("--run", default=None, help="run name (default: candidate_model_effort_split)")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", action="store_true", help="run only the cases this run has no answer for")
     parser.add_argument("--overwrite", action="store_true", help="discard this run's answers and start again")
+    parser.add_argument("--give-up", action="store_true", help="record an abstention for cases that failed three times")
     args = parser.parse_args()
     if args.resume and args.overwrite:
         sys.exit("--resume and --overwrite contradict each other: choose one")
@@ -91,6 +96,14 @@ def main() -> None:
             sys.exit("--cases must be at least 1")
         cases = cases[: args.cases]
     run = args.run or f"{NAMES[kind]}_{args.model}_{args.effort}_{args.split}"
+    if args.split == "test" and not args.dry_run:
+        if args.max_usd is None:
+            sys.exit("a run on the test split needs its budget: --max-usd")
+        why = final.refusal(run, kind, args.model, effort=args.effort, max_tokens=args.max_tokens,
+                            max_turns=args.max_turns, overwrite=args.overwrite)  # fmt: skip
+        if why:
+            sys.exit(why)
+    max_usd = 1.0 if args.max_usd is None else args.max_usd
     out = ROOT / "runs" / "agent" / run
     hosts: dict[str, Host] = {}
 
@@ -103,7 +116,16 @@ def main() -> None:
                   f"{reserved:.3f} USD for this call (worst case, {1 + len(fallbacks)} model(s))")  # fmt: skip
         return
 
-    answers_file, errors_file = out / "answers.jsonl", out / "errors.jsonl"
+    answers_file, errors_file, failures_file = (out / f"{n}.jsonl" for n in ("answers", "errors", "failures"))
+    if args.give_up:
+        lines = answers_file.read_text().splitlines() if answers_file.is_file() else []
+        failures = failures_file.read_text().splitlines() if failures_file.is_file() else []
+        have = {Answer.model_validate_json(line).case_id for line in lines}
+        for case_id in final.given_up((json.loads(line)["case_id"] for line in failures), have):
+            with answers_file.open("a", encoding="utf-8") as f:
+                f.write(Answer(case_id=case_id, status="abstain").model_dump_json() + "\n")
+            print(f"{case_id}: failed {final.ATTEMPTS} times, counted as an abstention")
+        return
     answered: set[str] = set()
     if answers_file.is_file() and answers_file.read_text().strip():
         if args.overwrite:
@@ -129,8 +151,8 @@ def main() -> None:
     answers, outcomes, done = [], [], []
     stopped, failed = False, 0
     for case in cases:
-        if meter.spent - spent_before >= args.max_usd:
-            print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {args.max_usd})")
+        if meter.spent - spent_before >= max_usd:
+            print(f"stopping: this run spent {meter.spent - spent_before:.3f} USD (--max-usd {max_usd})")
             break
         data = materialize(case, hosts.setdefault(case.building, host(case.building)))
         try:
@@ -149,8 +171,10 @@ def main() -> None:
             stopped = True
             break
         except Exception as e:  # recorded, and rerun by --resume
-            with errors_file.open("a", encoding="utf-8") as f:
-                f.write(json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n")
+            failure = json.dumps({"case_id": case.case_id, "error": f"{type(e).__name__}: {e}"}) + "\n"
+            for file in (errors_file, failures_file):
+                with file.open("a", encoding="utf-8") as f:
+                    f.write(failure)
             print(f"{case.case_id} failed: {type(e).__name__}: {e}")
             failed += 1
             continue
@@ -173,7 +197,7 @@ def main() -> None:
           f"ends: {ends}; models: {models}")  # fmt: skip
     print(f"at this rate, 150 cases would cost about {150 * statistics.mean(costs):.2f} USD")
     s = summary(score_all(done, answers))
-    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (too few to compare; dev tuning only)")  # type: ignore[index]
+    print(f"top-1 {s['top1'][0]:.0%} on {len(done)} cases (scores are compared by tools/score_runs.py)")  # type: ignore[index]
     if stopped or failed:
         print(
             "; ".join(

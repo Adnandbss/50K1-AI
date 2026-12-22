@@ -464,3 +464,42 @@ top-3, no false cause. As addendum 7 says, the prompt, the tools, the measures a
 fault that stops a run may still be repaired, and it would be written here. The candidates are next scored on the test
 split, once. Before that, an addendum completes this freeze: the baselines, the scorer, the guardrail, the one-call
 prompts, the settings of the other models, the cases run three times and the budget.
+
+## Addendum 10 (2026-12-21): the freeze completed, and how the test run is made and read
+
+Written after the last dev run and before any candidate was scored on the test split. It changes no rule and no mark.
+
+**Frozen, besides the agent.** The cases, C1, C2's settings and C2T, the scorer (`bench/score.py`), the guardrail and the
+loop (`agent/report.py`, `agent/loop.py`) and the prompts of C0 and C3 are those of commit `7d89701`. C2 and C2T read
+`runs/features.csv`, rebuilt by `tools/make_features.py` (SHA-256 `224cecdf33afe615…`). Models: `claude-opus-5-5`,
+`claude-sonnet-5-5` and `claude-haiku-5-5`, all at medium effort, at most 12 turns and 32,000 output tokens a call. These
+names carry no date: the traces record which model answered, not which snapshot of it.
+
+**One script gives the verdict.** `tools/score_runs.py test` applies R1 to R3 (`edrift.bench.decide`) and prints what the
+criteria ask to report, except the reliability diagram, the window IoU, the taxonomy of failures and the LLM judge. It was
+written, and tried on dev answers, first. On the test split it takes no option and refuses a run with a missing answer.
+
+**Where the rules left room, they are read as follows.**
+
+- *R1*: a gain of exactly 10 points counts. The rivals are C2, C0 on Opus and C2T (text model fitted on train and dev).
+- *R2, no-fault floor*: "names no fault" means that the first cause is not a fault. A closure, weather or an abstention
+  counts as naming none; the answered share is reported beside it.
+- *R3*: the best model is the C5 with the highest top-1, whether or not it meets R2. A model is close to it if it is at
+  most 5 points behind **and** its paired interval reaches 0 or more. If none qualifies, no default model is recommended.
+- *pass^3*: on the **first 50 cases of the split, in file order**. The main run is the first of the three.
+
+**Making the run.** Each candidate answers each case once. A case that fails for a technical reason (no answer came back) is
+run again, up to three times in all, then counts as an abstention and is named. An answered case is never run again. A run
+cut by the budget or by the credit is resumed, not restarted. The runner enforces the frozen settings, the name each run
+is scored under and the ban on discarding answers (`edrift.bench.final`). C5 on Opus and C0 go first, since R1 rests on
+them.
+
+**A trial on dev comes before**, because C0, C3 and C4 have never been run against the API, and Sonnet and Haiku not with
+the final prompt: C0 and C3 on the first 10 dev cases, C4, Sonnet and Haiku on the first 5. It looks at whether runs end
+with a delivered report, not at scores. If C0, C3 or C4 fails for a reason of form, what is specific to it may be repaired
+and the repair is written here, since a crippled rival would favour the agent. The agent's own code, prompt, tools and
+guardrail are repaired only if a run cannot finish without it. Once the test split is opened, only a fault that stops a
+run is repaired, and the answers already given stand.
+
+**Still to be written here, after the trial and before the test run**: the budget, from the costs measured, and whether
+Opus is run three times too on the 50 cases (the validated text plans it for Sonnet and Haiku only).
