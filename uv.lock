@@ -88,6 +88,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "httpx2" },
     { name = "numpy" },
     { name = "pandas" },
     { name = "pandera" },
@@ -109,6 +110,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.23.0" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", specifier = ">=3" },
     { name = "pandera", specifier = ">=0.37.1" },

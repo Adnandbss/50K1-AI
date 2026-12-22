@@ -6,15 +6,15 @@ Written, and tried on dev, before any test answer existed. It reads answers and 
     uv run python tools/score_runs.py dev --run c5_opus=c5_opus_medium_dev_final
 
 Agent runs are read from runs/agent/<name>/ and runs/agent/<name>_<number>/ (the parts of a run split to go faster).
-On test the names are fixed: test_<candidate>, and test_<candidate>_r2 and _r3 for the two repeats of pass^3. Every
-case of the split must have exactly one answer in each run. --subset, for a trial on part of dev, scores only the
-cases every named run answered; it is refused on test. The baselines come from tools/run_baselines.py.
+On test the names are fixed: test_<candidate>, and test_<candidate>_r2 and _r3 for the two repeats of pass^3. There is
+no verdict until C5 and C0 on Opus are complete; any other run with a missing answer is named as unfinished and left
+out. --subset, for a trial on part of dev, scores only the cases every named run answered; it is refused on test. The
+baselines come from tools/run_baselines.py.
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -22,23 +22,21 @@ from pathlib import Path
 
 import pandas as pd
 
+from edrift.bench import final
 from edrift.bench.answer import Answer
 from edrift.bench.cases import Case, host, materialize
 from edrift.bench.decide import Evidence, floors, r1, r3, read_evidence
-from edrift.bench.final import FINAL
 from edrift.bench.score import Interval, calibration, paired_difference, pass_k, score_all, summary
 from edrift.bench.triage import detector_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "runs" / "agent"
 MODELS = ("c5_opus", "c5_sonnet", "c5_haiku")
-CANDIDATES = tuple(FINAL)
-REPEATED = 50
-"""pass^3 is measured on the first 50 cases of the split, in file order (criteria, addendum 10)"""
+CANDIDATES = tuple(final.FINAL)
 
 
 def parts(name: str) -> list[Path]:
-    return sorted(d for d in AGENT.glob(f"{name}*") if re.fullmatch(re.escape(name) + r"(_\d+)?", d.name))
+    return final.parts(AGENT, name)
 
 
 def read(paths: Sequence[Path]) -> list[Answer]:
@@ -50,6 +48,26 @@ def run_answers(name: str) -> list[Answer]:
     if not files:
         sys.exit(f"no answers for run {name} in {AGENT.relative_to(ROOT)}")
     return read(files)
+
+
+def leave_out_unfinished(case_ids: list[str], names: dict[str, str], repeats: dict[str, list[str]]) -> dict[str, int]:
+    """Remove the unfinished runs from `names` and `repeats`; returns how many answers each lacks. Exits when the run
+    lacking answers is one R1 rests on."""
+    unfinished: dict[str, int] = {}
+    for c, n in list(names.items()):
+        if missing := len(set(case_ids) - final.answered(parts(n))):
+            if c in final.DECIDES_R1:
+                sys.exit(f"no verdict yet: {n} has no answer for {missing} of {len(case_ids)} cases")
+            unfinished[c] = missing
+            del names[c]
+    first = set(case_ids[: final.REPEATED])
+    for c, runs in list(repeats.items()):
+        missing = sum(len(first - final.answered(parts(n))) for n in runs) + len(first) * (2 - len(runs))
+        if missing:
+            unfinished[f"{c} repeats"] = missing
+        if missing or c not in names:
+            del repeats[c]
+    return unfinished
 
 
 def pct(v: Interval | float) -> str:
@@ -88,7 +106,10 @@ def main() -> None:
     repeats: dict[str, list[str]] = {}
     for candidate, name in (r.split("=", 1) for r in args.repeat):
         repeats.setdefault(candidate, []).append(name)
+    unfinished: dict[str, int] = {}
     if args.split == "test":
+        if why := final.stale_features(ROOT / "runs" / "features.csv"):
+            sys.exit(why)
         names = {c: f"test_{c}" for c in CANDIDATES}
         repeats = {
             c: found for c in MODELS if (found := [f"test_{c}_{r}" for r in ("r2", "r3") if parts(f"test_{c}_{r}")])
@@ -98,6 +119,8 @@ def main() -> None:
         Case.model_validate_json(line)
         for line in (ROOT / "benchmark" / "cases" / f"{args.split}.jsonl").read_text().splitlines()
     ]
+    if args.split == "test":
+        unfinished = leave_out_unfinished([c.case_id for c in cases], names, repeats)
     answers = {c: run_answers(n) for c, n in names.items()}
     if args.subset:
         common = set.intersection(*({a.case_id for a in v} for v in answers.values()))
@@ -125,15 +148,26 @@ def main() -> None:
         flagged = {i for i, hit in pool.map(flags, quiet) if hit}
 
     note = "" if args.split == "test" else " (a trial: only the test split decides)"
-    print(f"{len(cases)} {args.split} cases{note}\n")
+    print(f"{len(cases)} {args.split} cases{note}")
+    for c, missing in unfinished.items():
+        print(f"UNFINISHED, left out: {c}, {missing} answers missing")
+    for c, n in names.items():
+        counts = final.failures(parts(n))
+        if lost := [
+            a.case_id for a in answers[c] if a.status == "abstain" and counts.get(a.case_id, 0) >= final.ATTEMPTS
+        ]:
+            print(f"{c}: given up after {final.ATTEMPTS} failures, counted as abstentions: {', '.join(lost)}")
+    print()
     widths = f"{'candidate':15s} {'top-1':18s} {'top-3':18s} {'false causes':18s} "
-    print(widths + "useful  answered  USD/case  median s")
+    print(widths + "useful  answered  right if answered  USD/case  median s  tools")
     for c, s in heads.items():
         useful, answered = s["usefulness"], s["answered"]
         assert isinstance(useful, Interval) and isinstance(answered, Interval)
+        right = pct(s["top1_when_answered"])
         print(
             f"{c:15s} {pct(s['top1']):18s} {pct(s['top3']):18s} {pct(s['false_cause']):18s} "
-            f"{useful.estimate:<7.0f} {answered.estimate:<9.0%} {s['cost_usd_mean']:<9.3f} {s['latency_s_median']:.0f}"
+            f"{useful.estimate:<7.0f} {answered.estimate:<9.0%} {right:18s} {s['cost_usd_mean']:<9.3f} "
+            f"{s['latency_s_median']:<9.0f} {s['tool_calls_mean']:.1f}"
         )
 
     met: dict[str, bool] = {}
@@ -147,6 +181,9 @@ def main() -> None:
         print(f"  {c}: {'met' if met[c] else 'MISSED'}")
         for f in found:
             print(f"    {'-' if f.met is None else 'ok' if f.met else 'NO':3s} {f.name}: {f.count} of {f.of}")
+        silent = s[(s["expected"] == "no_fault") & ~s["answered"]]
+        if len(silent):
+            print(f"        (of the no-fault cases, {len(silent)} are abstentions)")
 
     if "c5_opus" in scores:
         rivals = {c: scores[c] for c in ("c2", "c0_opus", "c2t") if c in scores}
@@ -184,13 +221,14 @@ def main() -> None:
     for c, e in evidence.items():
         print(
             f"    {c}: {e.traced} of {e.cited} numbers traced on {e.reports} reports; cases with one report rejected "
-            f"{e.rejected_once}, two {e.rejected_twice}; ends {e.ends}; models {', '.join(e.models)}"
+            f"{e.rejected_once}, two {e.rejected_twice}; ends {e.ends}; models {', '.join(e.models)}, "
+            f"a fallback on {e.fell_back} cases"
         )
     print("  calibration of the first cause's confidence:")
     for c, s in scores.items():
         k = calibration(s)
         print(f"    {c}: Brier {k['brier']:.3f}, ECE {k['ece']:.3f}, on {k['n']}")
-    first = cases[:REPEATED]
+    first = cases[: final.REPEATED]
     for c, others in repeats.items():
         chosen = {x.case_id for x in first}
         runs = [scores[c][scores[c]["case_id"].isin(chosen)]] + [score_all(first, run_answers(n)) for n in others]

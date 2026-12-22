@@ -467,7 +467,8 @@ prompts, the settings of the other models, the cases run three times and the bud
 
 ## Addendum 10 (2026-12-21): the freeze completed, and how the test run is made and read
 
-Written after the last dev run and before any candidate was scored on the test split. It changes no rule and no mark.
+Written after the last dev run and before any candidate was scored on the test split, then completed after an independent
+review. No mark changes. It settles how the rules are read where they left room, and adds rules of procedure for the run.
 
 **Frozen, besides the agent.** The cases, C1, C2's settings and C2T, the scorer (`bench/score.py`), the guardrail and the
 loop (`agent/report.py`, `agent/loop.py`) and the prompts of C0 and C3 are those of commit `7d89701`. C2 and C2T read
@@ -476,23 +477,38 @@ loop (`agent/report.py`, `agent/loop.py`) and the prompts of C0 and C3 are those
 names carry no date: the traces record which model answered, not which snapshot of it.
 
 **One script gives the verdict.** `tools/score_runs.py test` applies R1 to R3 (`edrift.bench.decide`) and prints what the
-criteria ask to report, except the reliability diagram, the window IoU, the taxonomy of failures and the LLM judge. It was
-written, and tried on dev answers, first. On the test split it takes no option and refuses a run with a missing answer.
+criteria ask to report, except the reliability diagram, the window IoU, top-1 by number of tool calls, the breakdowns of
+metrics other than top-1, the taxonomy of failures and the LLM judge, which are computed apart from the same answers. It was
+written, and tried on dev answers, first. On the test split it takes no option.
 
 **Where the rules left room, they are read as follows.**
 
 - *R1*: a gain of exactly 10 points counts. The rivals are C2, C0 on Opus and C2T (text model fitted on train and dev).
 - *R2, no-fault floor*: "names no fault" means that the first cause is not a fault. A closure, weather or an abstention
-  counts as naming none; the answered share is reported beside it.
+  counts as naming none. This is the lenient reading, and the one the false cause rate already uses; it holds for every
+  candidate, and the script prints how many of these answers are abstentions.
 - *R3*: the best model is the C5 with the highest top-1, whether or not it meets R2. A model is close to it if it is at
   most 5 points behind **and** its paired interval reaches 0 or more. If none qualifies, no default model is recommended.
 - *pass^3*: on the **first 50 cases of the split, in file order**. The main run is the first of the three.
 
-**Making the run.** Each candidate answers each case once. A case that fails for a technical reason (no answer came back) is
-run again, up to three times in all, then counts as an abstention and is named. An answered case is never run again. A run
-cut by the budget or by the credit is resumed, not restarted. The runner enforces the frozen settings, the name each run
-is scored under and the ban on discarding answers (`edrift.bench.final`). C5 on Opus and C0 go first, since R1 rests on
-them.
+**Making the run.** The runner enforces these rules on the test split (`edrift.bench.final`), tested on invented cases:
+
+- Each candidate answers each case once, with the frozen settings, under the name it is scored by. An answered case is never
+  run again and an answer is never discarded. A run may be split in parts to go faster; if two parts answered the same case,
+  the first answer stands.
+- A case that fails for a technical reason is tried three times in all, then counts as an abstention and is named.
+- An outage is not a failure of the case: a rate limit, an overload, a lost connection or an exhausted credit stops the run,
+  which is resumed later. A time-out counts as a failure, since a case can cause it.
+- Expected causes and scores are not shown while a run is made.
+- An answer in which a fallback model took over (the API can rerun a declined call on an older model) counts as the
+  candidate's: the fallback is part of the frozen settings. The number of such cases is reported.
+- C5 on Opus and C0 go first. There is no verdict on R1 until both are complete. Any other run is left unfinished only if the
+  cap or the credit does not allow its end; it is then named as unfinished and left out, and a C5 model left out cannot be the
+  default model. pass^3 is given only for a model whose two repeats are complete.
+- The baselines are built from the measures named above, which their script checks, and are run before the models.
+
+**The judged reports.** The 40 reports scored by the project owner and by the LLM judge are the first 40 of the split, in file
+order, for which C5 on Opus delivered a diagnosis. The judge's prompt is written and tried on dev reports first.
 
 **A trial on dev comes before**, because C0, C3 and C4 have never been run against the API, and Sonnet and Haiku not with
 the final prompt: C0 and C3 on the first 10 dev cases, C4, Sonnet and Haiku on the first 5. It looks at whether runs end

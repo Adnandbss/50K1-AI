@@ -53,24 +53,29 @@ class Evidence:
     rejected_twice: int = 0
     models: tuple[str, ...] = ()
     ends: dict[str, int] = field(default_factory=dict)
+    fell_back: int = 0
+    """cases where a fallback model gave at least one response"""
 
 
 def read_evidence(traces: Iterable[Path]) -> Evidence:
-    reports = cited = traced = once = twice = 0
+    reports = cited = traced = once = twice = fell_back = 0
     models: set[str] = set()
     ends: dict[str, int] = {}
     for path in traces:
-        rejected = 0
+        rejected, asked, other = 0, None, False
         for event in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
-            if event["event"] == "guardrail":
+            if event["event"] == "start":
+                asked = event["config"]["model"]
+            elif event["event"] == "guardrail":
                 reports, cited, traced = reports + 1, cited + event["cited"], traced + event["traced"]
                 rejected += not event["ok"]
             elif event["event"] == "response":
                 models.add(event["model"])
+                other = other or (asked is not None and event["model"] != asked)
             elif event["event"] == "end":
                 ends[event["reason"]] = ends.get(event["reason"], 0) + 1
-        once, twice = once + (rejected == 1), twice + (rejected >= 2)
-    return Evidence(reports, cited, traced, once, twice, tuple(sorted(models)), ends)
+        once, twice, fell_back = once + (rejected == 1), twice + (rejected >= 2), fell_back + other
+    return Evidence(reports, cited, traced, once, twice, tuple(sorted(models)), ends, fell_back)
 
 
 @dataclass(frozen=True)

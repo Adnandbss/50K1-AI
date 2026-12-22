@@ -93,6 +93,8 @@ def test_evidence_counts_every_submitted_report(tmp_path: Path) -> None:
         return path
 
     response = {"event": "response", "model": "m"}
+    start = {"event": "start", "config": {"model": "m"}}
+    other = {"event": "response", "model": "older"}
     good = {"event": "guardrail", "ok": True, "cited": 4, "traced": 4}
     bad = {"event": "guardrail", "ok": False, "cited": 3, "traced": 2}
     e = read_evidence([
@@ -102,3 +104,5 @@ def test_evidence_counts_every_submitted_report(tmp_path: Path) -> None:
     ])  # fmt: skip
     assert (e.reports, e.cited, e.traced, e.rejected_once, e.rejected_twice) == (5, 17, 14, 1, 1)
     assert e.models == ("m",) and e.ends == {"report": 2, "guardrail": 1}
+    fell = read_evidence([trace("d", start, response), trace("e", start, response, other), trace("f", start, other)])
+    assert fell.fell_back == 2 and fell.models == ("m", "older") and e.fell_back == 0
