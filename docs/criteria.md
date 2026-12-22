@@ -594,7 +594,7 @@ far they agree. This is how (`edrift.bench.judge`, `tools/judge_reports.py`).
 
 - **What is scored** is the explanation, not the cause: accuracy already measures the cause. Neither scorer is told the right one. Both
   see the same things: the request, the site's documents, the delivered report, and the values it cites with the call each came from.
-  Both read the same guide and the same questions. Neither sees what the report leaves out of its tools' results.
+  Both read the same guide, the same glossary of the tools' terms and the same questions. Neither sees what the report leaves out of its tools' results.
 - **One difference remains**: the owner knows how the benchmark was made, and may recognise a planted document or a kind of case. The
   model cannot. The reports are numbered and shuffled, which hides the case but not its content.
 - **Five questions**, each scored 0, 1 or 2 with the three levels written out: support for the first cause, other causes dealt with, checks
@@ -602,18 +602,20 @@ far they agree. This is how (`edrift.bench.judge`, `tools/judge_reports.py`).
 - **The figure that counts** is kappa on the overall question, with linear weights (a gap of two counts twice a gap of one) and a 95 %
   interval that resamples buildings. The four others are reported beside it, with the share of identical scores, how many 0, 1 and 2
   each gave, and the share of resamples where kappa has no value: when nearly all scores are the same, it means little.
-- **What it allows.** The model's scores may be quoted for reports the owner did not score if all four hold on the overall question: at
+- **What it allows.** The reports meant are the other diagnoses of the same run, C5 on Opus on the test split, scored once with the same
+  questions, guide and model. Their scores may be quoted if all four hold on the overall question for the 40: at
   least 36 of the 40 reports were scored by both; each scorer gave at least 5 reports another score than its most frequent one; kappa
   is 0.6 or more; its interval stays above 0. Otherwise only the owner's are quoted, and the disagreement is reported.
 - **The model** is `claude-sonnet-5-5` at medium effort: not the model that wrote the reports. The first complete set of scores of a
-  report stands. After three replies without five valid scores, the report is left out and counted.
+  report stands. After three replies without five valid scores, the report is left out and counted; if no report has been scored yet,
+  the settings are suspected instead, and the run stops.
 - **It is called through Claude Code, on the owner's Claude plan**, not on API credit. This replaces the 3 USD of addendum 10. The model
-  gets our instructions and one report, and has no tool. The sign-in is checked before every call, and a call that turns out to have
+  gets our instructions and one report; a call where it had a tool or a connector is refused. The sign-in is checked before every call, and a call that turns out to have
   used an API key ends the run. If the plan has usage credits turned on, calls past its limits are billed: the run stops at the first
-  warning that a limit is near. The benchmarked agent stays on the API.
+  warning that a limit is near, and the owner is told to turn the credits off to be sure. The benchmarked agent stays on the API.
 - **Independence**: the script never prints the model's scores before the owner's are complete. The owner undertakes to score the 40
   reports before reading anything per case about the test run (`tools/score_runs.py` and `tools/measure_runs.py` name cases); no code
   enforces that.
-- **A trial on dev comes first**, on 12 reports of the final dev run: the first 9 diagnoses, and the next 3 that find no fault, since the
-  questions must work on those too. The questions, the guide and the instructions may change after it. Their final version is named
+- **A trial on dev comes first**, on 12 reports of the final dev run: the first 7 diagnoses, the next 3 that find no fault, and the next 2
+  whose first cause is wrong, since reports that are all good would not show whether the scale separates. The questions, the guide and the instructions may change after it. Their final version is named
   here, by commit, before the test run. Twelve reports are too few to conclude on the agreement.

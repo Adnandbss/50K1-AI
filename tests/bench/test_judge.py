@@ -22,6 +22,7 @@ from edrift.bench.answer import Answer, Hypothesis
 from edrift.bench.cases import Case, ContextTruth, Request
 from edrift.bench.faults import FaultSpec
 from edrift.bench.judge import (
+    GLOSSARY,
     GUIDE,
     KEYS,
     Judged,
@@ -118,16 +119,20 @@ def test_the_first_40_diagnoses_of_the_split_are_judged() -> None:
     assert [c.case_id for c in to_judge(cases, answers)] == ["c0", *(f"c{k}" for k in range(2, 41))]
 
 
-def test_the_trial_holds_reports_that_find_no_fault() -> None:
-    cases = [a_case(f"c{k}") for k in range(30)]
-    answers = [says(f"c{k}", cause="no_fault" if k % 5 == 4 else "night_baseload") for k in range(30)]
-    assert [c.case_id for c in for_trial(cases, answers)] == [*(f"c{k}" for k in range(9)), "c9", "c14", "c19"]
+def test_the_trial_holds_quiet_reports_and_wrong_ones() -> None:
+    cases = [a_case(f"c{k}") for k in range(30)]  # all of them are schedule shifts
+    said = {k: "no_fault" if k % 5 == 4 else "step_change" if k % 7 == 6 else "schedule_shift" for k in range(30)}
+    answers = [says(f"c{k}", cause=cause) for k, cause in said.items()]
+    assert [c.case_id for c in for_trial(cases, answers)] == [
+        *(f"c{k}" for k in range(7)), "c9", "c14", "c19", "c13", "c20",
+    ]  # fmt: skip
 
 
 def test_both_scorers_read_the_same_guide_and_the_order_says_nothing(tmp_path: Path) -> None:
     shown = exhibit(a_case(), a_trace(tmp_path / "t.jsonl"))
     page = scoring_sheet([Judged("x", "b", shown)], "abc", "f.json")
-    assert GUIDE in judge.system_prompt() and all(html.escape(part) in page for part in GUIDE.split("\n\n"))
+    assert GUIDE in judge.system_prompt() and GLOSSARY in judge.system_prompt()
+    assert all(html.escape(part) in page for part in [GLOSSARY, *GUIDE.split("\n\n")])
     judged = [Judged(f"c{k}", "b", shown) for k in range(12)]
     order = shuffled(judged, "abc")
     assert order == shuffled(judged[::-1], "abc") != judged and sorted(order) == sorted(judged)
@@ -209,7 +214,7 @@ def a_status(**changed: object) -> str:
 
 def test_only_a_claude_plan_is_accepted() -> None:
     assert claude_code.check_plan(a_runner(a_status())) == "team"
-    soon = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
+    soon = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     for other in ({"authMethod": "api_key"}, {"authMethod": "third_party"}, {"apiProvider": "bedrock"},
                   {"subscriptionType": None}, {"loginExpiresAt": soon}, {"loginExpiresAt": "?"}):  # fmt: skip
         with pytest.raises(claude_code.NotOnPlan):
@@ -242,7 +247,7 @@ def test_no_key_and_no_other_sign_in_reaches_the_model(monkeypatch: pytest.Monke
     claude_code.check_plan(a_runner(a_status(), calls=calls))
     reply = ask([START, RESULT], calls=calls)
     assert reply.output == a_reply() and reply.limit is None and "session_id" not in reply.about
-    ours = {"ANTHROPIC_CONFIG_DIR", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"}
+    ours = {"ANTHROPIC_CONFIG_DIR", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "ENABLE_CLAUDEAI_MCP_SERVERS"}
     for c in calls:
         assert set(c["env"]) <= {*claude_code.KEPT, *ours}
         assert c["env"]["ANTHROPIC_CONFIG_DIR"] == c["cwd"] and c["folder"] == []
@@ -262,6 +267,15 @@ def test_a_call_that_used_a_key_ends_everything() -> None:
         ask([RESULT])
 
 
+def test_a_call_with_tools_gives_no_score() -> None:
+    assert ask([START | {"tools": [claude_code.OWN_TOOL], "mcp_servers": []}, RESULT]).output == a_reply()
+    for more in ({"tools": ["Bash"]}, {"mcp_servers": [{"name": "mail", "status": "connected"}]}):
+        with pytest.raises(claude_code.Stopped, match="tools or connectors"):
+            ask([START | more, RESULT])
+    with pytest.raises(claude_code.NotOnPlan):
+        ask([START, START | {"apiKeySource": "apiKeyHelper"}, RESULT])
+
+
 def test_a_limit_ends_the_run_if_more_calls_could_be_billed() -> None:
     def after(**info: object) -> str | None:
         return ask([START, {"type": "rate_limit_event", "rate_limit_info": info}, RESULT]).limit
@@ -271,6 +285,11 @@ def test_a_limit_ends_the_run_if_more_calls_could_be_billed() -> None:
     assert "near" in (after(status="allowed_warning", overageEnabled=True) or "")
     assert "near" in (after(status="allowed_warning") or "")  # it does not say, so it could be
     assert "being used" in (after(status="allowed", isUsingOverage=True) or "")
+    assert after(status="allowed", utilization=0.5) is None and after(status="allowed", utilization=50) is None
+    assert after(status="allowed", utilization=0.95, overageEnabled=False) is None
+    assert "near" in (after(status="allowed", utilization=0.95) or "") and "near" in (
+        after(status="allowed", utilization=95) or ""
+    )
     assert after(status="rejected") == "the plan's limit is reached"
 
 
@@ -354,7 +373,9 @@ def test_an_interrupted_run_goes_on_and_scores_wait_for_the_owner(
     assert not given and "nothing to ask: 3 of 3" in said and "because" not in said
 
     for wrong, why in (({"fingerprint": "other", "reports": mine}, "another sheet"),
-                       ({"fingerprint": mark, "reports": mine[:2]}, "not complete")):  # fmt: skip
+
+                       ({"fingerprint": mark, "reports": mine[:2]}, "not complete"),
+                       ({}, "not a file saved")):  # fmt: skip
         saved.write_text(json.dumps(wrong))
         with pytest.raises(SystemExit, match=why):
             call(tool, monkeypatch, "compare", *DEV, "--scores", str(saved))
@@ -378,6 +399,17 @@ def test_one_report_that_always_fails_does_not_hold_the_others_up(
     call(tool, monkeypatch, "ask", *DEV)  # three useless replies were its last chance, in any number of commands
     said = capsys.readouterr().out
     assert len(asked) == 6 and "left unscored" in said and "nothing to ask: 2 of 3" in said
+
+
+def test_no_scores_from_the_start_is_not_held_against_the_reports(
+    tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = replies(monkeypatch, [None, None, None, a_reply(), a_reply(), a_reply()])
+    with pytest.raises(SystemExit, match="probably in the settings"):
+        call(tool, monkeypatch, "ask", *DEV)
+    assert len(asked) == 3
+    call(tool, monkeypatch, "ask", *DEV)
+    assert len(tool.read_scores(next((tmp_path / "runs" / "judge").iterdir()) / "model.jsonl")) == 3
 
 
 def test_a_near_limit_or_another_window_stops_the_run(

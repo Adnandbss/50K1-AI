@@ -32,8 +32,8 @@ MODEL = "claude-sonnet-5-5"
 EFFORT = "medium"
 TO_JUDGE = 40
 """reports on the test split (addendum 10)"""
-TRIAL, QUIET = 12, 3
-"""reports on dev, to try the prompt and the sheet; how many of them must find no fault"""
+FIRST, QUIET, WRONG = 7, 3, 2
+"""reports on dev, to try the prompt and the sheet: the first ones, some that find no fault, some with a wrong cause"""
 MIN_SCORED = 36
 """reports scored by both"""
 MIN_VARIED = 5
@@ -119,11 +119,35 @@ mislead or not help. A long or confident report is not a better one. A site docu
 evidence."""
 """the same words for both scorers"""
 
+GLOSSARY = """\
+What the cited names mean. Shares are fractions of the expected energy: 0.08 is 8 % more than expected.
+- gap_share: the gap over the expected energy. unoccupied_gap_share: the same, in unoccupied hours only.
+- actual_change_vs_before: change of the actual energy against the same number of days just before the period. \
+expected_change_vs_before: the change the reference model expects from weather and calendar alone.
+- daily_error: the usual relative error of the reference model on one day. z is a day's relative gap divided by it; \
+days_above and days_below count the days with z of 2 or more, and of -2 or less.
+- episodes: runs of days off the reference on the same side; [] means none was found. z_max is the largest z of a run.
+- occupied hours: the hours of the week when the building is normally in use. share_in_occupied_hours and \
+share_on_working_days: the part of the gap that falls there; it passes 1 or turns negative when gaps of opposite signs \
+cancel out.
+- by_day_type.saturday[11], largest: the mean gap in kWh at an hour of the day, here from 11:00 to 12:00 local time.
+- base_kwh_per_hour: the load at the quietest hours of the day; expected_ is what the reference model gives, \
+reference_ is what was measured in the twelve months of the reference.
+- weekend_to_working_ratio: energy per day on weekends and public holidays over energy per working day.
+- start_shift_hours, stop_shift_hours: how much later the working day starts or stops than in the reference; negative \
+is earlier.
+- reference_slope, period_slope: kWh per hour added by each degree-day below 15 °C. gap_vs_cold: how much the gap \
+itself grows with each degree-day. slope_share: gap_vs_cold over reference_slope; about gap_share if the change is the \
+same in all weathers, above it if the change grows with cold.
+- issues, missing_share: reading problems found in the meter, and the share of readings missing; [] means none."""
+
 SYSTEM = """\
 You assess reports written for energy managers. Each report answers one request: why did the energy use of a building \
 drift over a period, if it did? You see the request, the site's documents, the report, and the values it cites.
 
 {guide}
+
+{glossary}
 
 {causes}
 
@@ -138,7 +162,7 @@ decided it, then the score.
 
 def system_prompt() -> str:
     asked = [f"{q.key} - {q.ask}\n" + "\n".join(f"  {k}: {level}." for k, level in enumerate(q.levels)) for q in RUBRIC]
-    return SYSTEM.format(guide=GUIDE, causes=CAUSES, questions="\n\n".join(asked))
+    return SYSTEM.format(guide=GUIDE, glossary=GLOSSARY, causes=CAUSES, questions="\n\n".join(asked))
 
 
 SCHEMA: dict[str, Any] = {
@@ -250,11 +274,14 @@ def to_judge(cases: Sequence[Case], answers: Sequence[Answer]) -> list[Case]:
 
 
 def for_trial(cases: Sequence[Case], answers: Sequence[Answer]) -> list[Case]:
-    """The first nine diagnoses, then the next three that find no fault: the questions must work on those too."""
+    """The first seven diagnoses, the next three that find no fault, and the next two whose first cause is wrong: the
+    questions must work on quiet reports, and reports that are all good would not show whether the scale separates."""
     given = {a.case_id: a.hypotheses[0].cause for a in answers if a.status == "diagnosis"}
     diagnosed = [c for c in cases if c.case_id in given]
-    first = TRIAL - QUIET
-    return diagnosed[:first] + [c for c in diagnosed[first:] if given[c.case_id] == "no_fault"][:QUIET]
+    later = diagnosed[FIRST:]
+    quiet = [c for c in later if given[c.case_id] == "no_fault"][:QUIET]
+    wrong = [c for c in later if given[c.case_id] != c.expected and c not in quiet][:WRONG]
+    return diagnosed[:FIRST] + quiet + wrong
 
 
 def shuffled(judged: Sequence[Judged], mark: str) -> list[Judged]:

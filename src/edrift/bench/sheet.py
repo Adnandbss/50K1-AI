@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from html import escape
 
 from edrift.agent.prompts import CAUSES
-from edrift.bench.judge import GUIDE, KEYS, RUBRIC, Cause, Judged
+from edrift.bench.judge import GLOSSARY, GUIDE, KEYS, RUBRIC, Cause, Judged
 
 STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
@@ -83,6 +83,7 @@ finished.</p>
 <p>Your choices are kept in this browser as you go. At the end, <em>Save my scores</em> writes a file,
 <code>{file}</code>, to your downloads; nothing is sent.</p>
 <details><summary>What each cause means</summary><pre>{causes}</pre></details>
+<details><summary>What the cited names mean</summary><pre>{glossary}</pre></details>
 {articles}</main>
 <script type="application/json" id="sheet">{data}</script><script>{script}</script></body></html>
 """
@@ -127,7 +128,7 @@ def scoring_sheet(judged: Sequence[Judged], fingerprint: str, file: str) -> str:
         )
     data = {"fingerprint": fingerprint, "keys": KEYS, "reports": [j.case_id for j in judged], "file": file}
     return PAGE.format(
-        style=STYLE, script=SCRIPT, file=escape(file), causes=escape(CAUSES),
+        style=STYLE, script=SCRIPT, file=escape(file), causes=escape(CAUSES), glossary=escape(GLOSSARY),
         guide="".join(f"<p>{escape(p)}</p>" for p in GUIDE.split("\n\n")), articles="".join(articles),
         data=json.dumps(data).replace("<", "\\u003c"),
     )  # fmt: skip

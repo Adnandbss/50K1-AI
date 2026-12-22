@@ -9,8 +9,10 @@ nothing works until C5 and C0 on Opus are complete.
 
 `ask` goes through Claude Code, on the usage limits of the Claude plan it is signed in with, and stops if it is signed
 in otherwise. If usage credits are turned on for the plan, calls past its limits are billed: the run stops at the first
-warning that a limit is near. It shows no score; `compare` does, once the owner's are complete. Everything stays in
-runs/judge/ (git-ignored).
+warning that a limit is near, but only turning the credits off is sure. The first time, ask for one report (`--only 1`)
+and read what Claude Code says of the call, in model.jsonl: it also holds the scores, so look at "about" alone.
+
+`ask` shows no score; `compare` does, once the owner's are complete. Everything stays in runs/judge/ (git-ignored).
 """
 
 from __future__ import annotations
@@ -30,12 +32,14 @@ from edrift.bench import claude_code, final
 from edrift.bench.cases import Case
 from edrift.bench.judge import (
     EFFORT,
+    FIRST,
     HEADLINE,
     MODEL,
+    QUIET,
     RUBRIC,
     SCHEMA,
     TO_JUDGE,
-    TRIAL,
+    WRONG,
     Judged,
     Scores,
     agreement,
@@ -67,7 +71,7 @@ def read_judged(split: str, run: str) -> list[Judged]:
         trace = trace_of(run, answers[c.case_id])
         assert trace is not None
         judged.append(Judged(c.case_id, c.building, exhibit(c, trace)))
-    if len(judged) < (wanted := TO_JUDGE if split == "test" else TRIAL):
+    if len(judged) < (wanted := TO_JUDGE if split == "test" else FIRST + QUIET + WRONG):
         print(f"only {len(judged)} reports to score, {wanted} wanted")
     return judged
 
@@ -108,7 +112,8 @@ def ask_all(judged: list[Judged], out: Path, wanted: int) -> None:
 
 def _ask_all(judged: list[Judged], out: Path, wanted: int) -> None:
     scored, rows = {s.case_id for s in read_scores(out)}, read_lines(out)
-    useless = Counter(r["case_id"] for r in rows if r.get("scores") == {})
+    # Until one report is scored, replies without scores say nothing of the reports: the settings may be at fault.
+    useless = Counter(r["case_id"] for r in rows if r.get("scores") == {} and scored)
     stops = Counter(r["case_id"] for r in rows if "stopped" in r)
     left = [j for j in judged if j.case_id not in scored and useless[j.case_id] < TRIES]
     todo = sorted(left, key=lambda j: stops[j.case_id])[:wanted]  # one that fails each time must not hold the others up
@@ -116,7 +121,8 @@ def _ask_all(judged: list[Judged], out: Path, wanted: int) -> None:
         print(f"nothing to ask: {len(scored)} of {len(judged)} reports are scored")
         return
     print(f"{len(todo)} reports to score with {MODEL}, on the usage limits of your Claude plan.\nIf usage credits are "
-          "turned on for it, a call past its limits is billed; this stops at the first warning.")  # fmt: skip
+          "turned on for it, a call past its limits is billed. This stops at the first warning; to be sure, "
+          "turn them off first.")  # fmt: skip
     for k, j in enumerate(todo, 1):
         found = None
         while found is None and useless[j.case_id] < TRIES:
@@ -134,16 +140,24 @@ def _ask_all(judged: list[Judged], out: Path, wanted: int) -> None:
             useless[j.case_id] += found is None
             if reply.limit:
                 sys.exit(f"stopped after report {k} of {len(todo)}: {reply.limit}.\nThe same command goes on later.")
+        if found:
+            scored.add(j.case_id)
+        elif not scored:
+            sys.exit(f"stopped: {TRIES} replies without usable scores, and no report scored so far. The fault is "
+                     "probably in the settings, not in the report. The same command tries again.")  # fmt: skip
         print(f"{k} of {len(todo)}: {'scored' if found else f'no usable reply after {TRIES} tries, left unscored'}")
 
 
 def compare(judged: list[Judged], split: str, mark: str, model: list[Scores], file: Path) -> None:
     if not model:
         sys.exit("the model has scored nothing yet")
-    saved = json.loads(file.read_text(encoding="utf-8"))
-    if saved.get("fingerprint") != mark:
+    try:
+        saved = json.loads(file.read_text(encoding="utf-8"))
+        given_on, owner = saved["fingerprint"], [Scores.model_validate(r) for r in saved["reports"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit(f"{file.name} is not a file saved by the scoring sheet")
+    if given_on != mark:
         sys.exit("these scores were given on another sheet: the reports or the questions have changed since")
-    owner = [Scores.model_validate(r) for r in saved["reports"]]
     if {s.case_id for s in owner} != {j.case_id for j in judged} or not all(s.complete() for s in owner):
         sys.exit("the owner's scores are not complete")
     if missing := len(judged) - len(model):

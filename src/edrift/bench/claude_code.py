@@ -1,11 +1,13 @@
 """One question to a model through Claude Code (`claude -p`), on the user's Claude plan rather than on API credit.
 
 Only for the judge. The benchmarked agent calls the Messages API itself (`edrift.agent.loop`): inside Claude Code it
-would be another agent. Here the model gets our instructions and one text, and has no tool.
+would be another agent. Here the model gets our instructions and one text. A call where it had a tool is refused: the
+text can hold planted orders.
 
 Two things could turn a call on the plan into a bill. Another sign-in found on the computer could be used instead of the
-plan's: none is left in sight, `check_plan` is asked before every call, and the call itself says whether it used a key.
-Or the plan's limit could be reached with usage credits turned on: a warning about the limit ends the run.
+plan's: the known ones are hidden, `check_plan` is asked before every call, and a call that says it used an API key ends
+the run. Or the plan's limit could be reached with usage credits turned on: a warning about the limit ends the run, but
+only turning the credits off makes a bill impossible.
 """
 
 from __future__ import annotations
@@ -21,7 +23,11 @@ from typing import Any, NamedTuple
 KEPT = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "TERM")
 """Nothing else of the environment is passed on: an API key or another sign-in found there would win over the plan."""
 TIMEOUT = 300
-MARGIN = timedelta(hours=1)
+MARGIN = timedelta(days=4)
+"""the date Claude Code gives is the latest one: a sign-in can end some days earlier"""
+NEAR = 0.9
+OWN_TOOL = "StructuredOutput"
+"""how Claude Code gets a reply that fits the schema"""
 NO_SCORES = "error_max_structured_output_retries"
 Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
@@ -46,7 +52,11 @@ class Reply(NamedTuple):
 def environment(empty: str, env: Mapping[str, str] | None = None) -> dict[str, str]:
     """`empty` stands in for the folder where `ant auth login` keeps its sign-in, which bills API credit."""
     kept = {k: v for k, v in (os.environ if env is None else env).items() if k in KEPT}
-    return kept | {"ANTHROPIC_CONFIG_DIR": empty, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
+    return kept | {
+        "ANTHROPIC_CONFIG_DIR": empty,
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",  # no second model for a title
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",  # none of the user's connectors
+    }
 
 
 def check_plan(run: Run = subprocess.run) -> str:
@@ -87,7 +97,9 @@ def _limit(events: list[dict[str, Any]]) -> str | None:
             return "the plan's limit is reached"
         if info.get("isUsingOverage"):  # not in the documentation, read in case it is sent
             return "usage credits are being used"
-        if info.get("status") != "allowed" and info.get("overageEnabled") is not False:
+        used = info.get("utilization")  # its unit is not documented: a share or a percentage
+        near = isinstance(used, int | float) and (used if used <= 1 else used / 100) >= NEAR
+        if (info.get("status") != "allowed" or near) and info.get("overageEnabled") is not False:
             return "the plan's limit is near, and calls past it could be billed as usage credits"
     return None
 
@@ -117,9 +129,13 @@ def ask(system: str, text: str, schema: Mapping[str, Any], model: str, effort: s
             continue
         if isinstance(event, dict):
             events.append(event)
-    start = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
-    if (source := start.get("apiKeySource", "none")) != "none":
-        raise NotOnPlan(f"This call used an API key ({source}), so it may have been billed. Nothing more is asked.")
+    starts = [e for e in events if e.get("type") == "system" and e.get("subtype") == "init"]
+    for e in starts:
+        if (source := e.get("apiKeySource", "none")) != "none":
+            raise NotOnPlan(f"This call used an API key ({source}), so it may have been billed. Nothing more is asked.")
+        if e.get("mcp_servers") or set(e.get("tools") or []) - {OWN_TOOL}:
+            raise Stopped("the model had tools or connectors in this call, so its scores are not kept")
+    start = starts[0] if starts else {}
     limit = _limit(events)
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     if result is None:

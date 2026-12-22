@@ -667,9 +667,13 @@ Addendum 12, with `edrift.bench.judge`, `claude_code` and `sheet`, and `tools/ju
   `claude auth status` must name a plan before every call; and the call's own record must say that no API key was used. That record comes
   with the reply, so one call could be billed before the run stops, not more.
 - **What stays outside our control**: usage credits, which bill calls past the plan's limits if they are turned on. Claude Code warns when a
-  limit is near, and the run stops there unless the warning says that credits are off. It is documented, not yet seen to work.
+  limit is near, and the run stops there unless the warning says that credits are off. It is documented, not yet seen to work. Only
+  turning the credits off is sure, and the script says so.
+- **No tool for a reader of planted notes.** Some documents hold orders on purpose. The owner's connectors are kept out of the call, and a call
+  that lists any tool or connector is refused.
 - **A local page as scoring sheet**, rather than a spreadsheet: the levels sit next to each report, and nothing leaves the computer.
 
-What the independent review changed, before anything was scored: the sign-in was checked once per command; the model had a guide the owner
+What two independent reviews changed, before anything was scored: the sign-in was checked once per command; the model had a guide the owner
 did not see; "would you act on it?" could be read in two ways; a report that finds no fault lost points for proposing no check; six
-reports scored alike were enough to trust the model; a torn line stopped everything.
+reports scored alike were enough to trust the model; a torn line stopped everything; the owner knew what `slope_share` means and the
+model was not told; settings that never give a score would have used up every report's tries.
