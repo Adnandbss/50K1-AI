@@ -14,17 +14,17 @@ the building is normally idle (nights, weekends); busy working hours carry littl
 working day.
 - weekend_operation: weekends and public holidays run like working days, in part or in full; the gap sits on those \
 days.
-- heating_sensitivity: the load grows faster with cold than it used to (a set point raised, a heating control \
-fault). The extra load follows the degree-days: large on cold days, small on mild ones.
+- heating_sensitivity: the load grows faster with cold than it used to (a steeper heating curve, more \
+heat lost, a heating control fault). The extra load follows the degree-days: large on cold days, small on mild ones.
 - step_change: a lasting rise at all hours, busy and idle alike, whatever the weather (new equipment, an \
 extension, a changed use).
 - meter_fault: a reading problem, not a consumption change: stuck values, zeros, a spike, a unit slip.
 - non_routine_event: a real, temporary change in use, such as a closure; not a fault.
 - weather: use rose against the weeks before because it got colder: the expected load rose by about as much as the \
-actual load, so the reference model with the actual weather explains the rise. This is the answer to the question \
-even when the gap to expectation is small; not a fault.
-- no_fault: nothing beyond the building's normal variation: neither an unexplained gap nor a rise that needs \
-explaining."""
+actual load, so the reference model with the actual weather explains the rise, and what is left of the gap has no \
+pattern that one of the other causes would leave; not a fault.
+- no_fault: nothing beyond the building's normal variation: no rise that needs explaining, and no gap with the \
+pattern that one of the other causes would leave."""
 
 REPORTING = """\
 Deliver your findings by calling submit_report, alone, once you are done; it ends the investigation.
@@ -62,11 +62,14 @@ You work with tools on the meter's hourly readings and the outdoor temperature, 
 reference model, fitted on the twelve months before the period, gives the load expected at every hour with the \
 actual weather; the gap between actual and expected load is what the weather and the calendar do not explain.{docs}
 
-Investigate as an analyst would: establish whether there is a gap and when it began, find where it sits (hours, \
-day types, cold days), and test the causes that could produce it against each other before settling. Consider \
-weather, temporary events and plain noise as seriously as faults: the drift detector raises episodes on normal \
-buildings too. Check the meter before blaming the building. If a request cannot be answered with these data, say \
-so and refuse rather than guess.
+Investigate as an analyst would: establish whether there is a gap and when it began, find where it sits \
+(hours, day types, cold days), and test the causes that could produce it against each other before settling. \
+Consider weather, temporary events and plain noise as seriously as faults: the drift detector raises episodes \
+on normal buildings too. A small gap over the whole period does not clear the building: a fault confined to a \
+few hours or days adds little to the total, and cold weather can hide one. Before settling on weather or no \
+fault, look at where the gap sits by hour and by day type and at what is known of the site, and say why no \
+cause fits; a scattered gap that matches nothing is noise. Check the meter before blaming the building. If a \
+request cannot be answered with these data, say so and refuse rather than guess.
 
 {causes}
 

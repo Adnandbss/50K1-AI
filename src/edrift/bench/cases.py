@@ -21,7 +21,8 @@ Design rules, each one against a known way to fool oneself:
   that a case is not a fault in name only. Its size is recorded so results can be read by difficulty.
 - Every window is also checked for the building's own drift (criteria, addendum 6): on the unmodified data, over the
   requested period and against the reference the tools fit, the gap is at most 5 % in all and 10 % within occupied
-  and unoccupied hours, and the injected change is at least as large. A first version kept weaker real drifts, and in
+  and unoccupied hours, no week is over 15 % off, the working hours did not move (addendum 8), and the injected
+  change is at least as large. A first version kept weaker real drifts, and in
   a quarter of the fault cases the label named the smaller of two changes.
 - A weather case needs a real rise (at least 10 % over the 28 days before, and over the requested period against as
   many days before, in actual and in expected energy), since that is what prompts the question. A no-fault case has
@@ -48,6 +49,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from edrift.analysis.drifts import compare_period
+from edrift.analysis.profile import schedule_onset
 from edrift.analysis.workspace import ToolError, Workspace
 from edrift.bench.context_gen import ContextEntry, ContextTruth, Regime, generate
 from edrift.bench.faults import FAULTS, HOURS, Cause, FaultSpec, SiteProfile, inject, site_profile
@@ -76,6 +78,10 @@ FREEZE_AFTER_DAYS = (21, 57)
 COLD_SPELL_DROP = 4.0
 BACKGROUND_GAP = 0.05
 BACKGROUND_PART = 0.10
+BACKGROUND_WEEK = 0.15
+WHOLE_WEEK = 120
+"""hours with a reading and an expectation below which a week is not judged"""
+HOURS_MOVED = 1.0
 OCCUPANCY_MISMATCH = 16
 """hours of the week that the tools' reference and the injector's baseline may class differently"""
 ATTEMPTS = 60
@@ -244,11 +250,18 @@ class Background:
     """against the same number of days just before the period"""
     mismatch: int
     """hours of the week classed differently by the tools' reference and the injector's baseline"""
+    worst_week: float
+    """the largest gap over one week of the period, whichever its sign"""
 
     @property
     def quiet(self) -> bool:
         parts = max(abs(self.occupied), abs(self.unoccupied))
-        return abs(self.gap) <= BACKGROUND_GAP and parts <= BACKGROUND_PART and self.mismatch <= OCCUPANCY_MISMATCH
+        return (
+            abs(self.gap) <= BACKGROUND_GAP
+            and parts <= BACKGROUND_PART
+            and self.worst_week <= BACKGROUND_WEEK
+            and self.mismatch <= OCCUPANCY_MISMATCH
+        )
 
 
 def background(h: Host, period_start: date, period_end: date) -> Background | None:
@@ -274,11 +287,55 @@ def background(h: Host, period_start: date, period_end: date) -> Background | No
         gap=share(known), occupied=share(known & occupied), unoccupied=share(known & ~occupied),
         actual_change=comparison.actual_change_vs_before, expected_change=comparison.expected_change_vs_before,
         mismatch=int((reference != np.asarray(h.profile.occupied)).sum()),
+        worst_week=worst_week(ws, period_start, period_end),
     )  # fmt: skip
 
 
+def worst_week(ws: Workspace, period_start: date, period_end: date) -> float:
+    """The largest gap over one week of the period, whichever its sign, as a share of what was expected. Weeks count
+    from the period's first day; those with too few known hours are not judged, and 0 means none could be."""
+    rows = ws.pick(period_start, period_end).mask(ws.index)
+    actual, expected = ws.load[rows].to_numpy(dtype=float), ws.expected[rows].to_numpy(dtype=float)
+    known = np.isfinite(actual) & np.isfinite(expected)
+    days = ws.local[rows].tz_localize(None).normalize()
+    week = np.asarray((days - days[0]).days) // 7
+    worst = 0.0
+    for k in np.unique(week):
+        which = known & (week == k)
+        total = float(expected[which].sum())
+        if which.sum() >= WHOLE_WEEK and total > 0:
+            worst = max(worst, abs(float((actual[which] - expected[which]).sum()) / total))
+    return worst
+
+
+def working_hours_moved(ws: Workspace, period_start: date, period_end: date) -> bool:
+    """Whether working days start or stop at another hour: by an hour or more, in the same direction, both from as
+    many days just before and from the same weeks a year earlier (52 weeks, so that the days of the week match).
+    A comparison the data cannot make counts as no move."""
+    span = period_end - period_start
+
+    def hours(start: date) -> tuple[float | None, float | None]:
+        try:
+            onset = schedule_onset(ws, start, start + span)
+        except ToolError:
+            return None, None
+        return onset.start_hour, onset.stop_hour
+
+    now = hours(period_start)
+    before = hours(period_start - span - timedelta(days=1))
+    year_ago = hours(period_start - timedelta(weeks=52))
+    for hour, then, last_year in zip(now, before, year_ago, strict=True):
+        if hour is None or then is None or last_year is None:
+            continue
+        moves = (hour - then, hour - last_year)
+        if min(moves) >= HOURS_MOVED or max(moves) <= -HOURS_MOVED:
+            return True
+    return False
+
+
 def label_holds(cause: str, effect: float, rise: float, b: Background) -> bool:
-    """Whether a window supports the label it is about to get (criteria, addendum 6)."""
+    """Whether a window supports the label it is about to get (criteria, addendum 6).
+    Hours that moved are tested apart, by `working_hours_moved` (addendum 8)."""
     if not b.quiet:
         return False
     if cause == "weather":
@@ -372,6 +429,8 @@ def build_case(
         if cause != "trap":
             own = background(h, period_start, period_end)
             if own is None or not label_holds(cause, effect, rise, own):
+                continue
+            if working_hours_moved(h.workspace(period_start), period_start, period_end):
                 continue
         meter, expected = "electricity", spec.cause
         kind: Kind = "fault" if spec.cause in FAULTS else "explained"

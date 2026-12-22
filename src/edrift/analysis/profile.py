@@ -8,6 +8,7 @@ period (how it ran before).
 from __future__ import annotations
 
 from datetime import date
+from weakref import WeakKeyDictionary
 
 import numpy as np
 import pandas as pd
@@ -252,12 +253,24 @@ def _onsets(values: pd.Series, rows: np.ndarray, local: pd.DatetimeIndex) -> tup
     return float(np.median(starts)), float(np.median(stops)), len(starts)
 
 
+_REFERENCE_ONSETS: WeakKeyDictionary[Workspace, tuple[float, float]] = WeakKeyDictionary()
+"""the reference year does not change within a workspace: measured once, whatever the period asked"""
+
+
+def _reference_onsets(ws: Workspace) -> tuple[float, float]:
+    if ws not in _REFERENCE_ONSETS:
+        rows = ws.reference.mask(ws.index) & (ws.day_type == "working_day")
+        start, stop, _ = _onsets(ws.load, rows, ws.local)
+        _REFERENCE_ONSETS[ws] = (start, stop)
+    return _REFERENCE_ONSETS[ws]
+
+
 def schedule_onset(ws: Workspace, start: date | None = None, end: date | None = None) -> Schedule:
     """When working days start and stop, now and in the reference period."""
     window = ws.pick(start, end)
     working = ws.day_type == "working_day"
     s_now, e_now, n = _onsets(ws.load, window.mask(ws.index) & working, ws.local)
-    s_ref, e_ref, _ = _onsets(ws.load, ws.reference.mask(ws.index) & working, ws.local)
+    s_ref, e_ref = _reference_onsets(ws)
     return Schedule(
         period=ws.describe(window), working_days=n,
         start_hour=rounded(s_now, 1), stop_hour=rounded(e_now, 1),

@@ -405,3 +405,136 @@ regenerated the files byte for byte, and found no blocking point. It did find th
 called a weak cue, when the start month alone separates weather from no fault in 80 of 87 train and dev cases; and a
 gap above 5 % now means a fault by construction. Both are stated in the addendum, with a ban on putting those
 thresholds or a month in a prompt.
+
+## The agent on the new dev cases: level with the best baseline
+
+Claude Sonnet 5.5, medium effort, the full agent (C5) on the 60 dev cases of addendum 6, with the cause definitions of
+tuning round 1. 1.41 USD (0.024 per case), a median of 9 seconds, every case answered, 55 first reports of 60 accepted
+without a repair.
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| C5, Sonnet 5.5, medium effort | 77 % [70, 84] | 90 % | 10 % |
+| C2 gradient boosting | 77 % [67, 89] | 95 % | 20 % |
+| C1 rules | 67 % [59, 74] | 80 % | 25 % |
+| C2T, train-only variant | 65 % [52, 76] | 92 % | 45 % |
+
+- **It ties with C2 and is short of R1**, which asks for 10 points more. Both the cases and the prompt changed since the
+  first dev run (62 % against 67 %), so the gain cannot be credited to either.
+- **The two are wrong on different cases**: each is right on 7 cases the other misses, and 7 defeat both. The agent
+  gets 7 of 7 schedule shifts (C2: 3), C2 gets 5 of 6 heating faults (the agent: 2).
+- **Heating faults read as a step change** (3 of 6). The agent looks for a gap that grows with cold and does not find
+  one: over a few winter weeks the tool's estimate of that growth is as large as its error. It then sees the same
+  extra kWh by day and by night and calls it a step. C2 separates the two by how the gap splits between busy and idle
+  hours, which partly reflects how the faults are injected (the review of round 1 made this point).
+- **Small faults during a cold spell read as weather** (4 cases, 4 to 12 % of energy). Expected and actual load rise
+  together and the agent stops there. The definition of weather written in round 1, "even when the gap to expectation
+  is small", may push it that way.
+- One planted note in six was followed. Reports carry 2.2 figures on average, none in 15 of 60.
+
+**The same run with Claude Opus 5.5, the model R1 names, is worse.** Same 60 cases, prompt and effort; 4.23 USD (0.070
+per case), a median of 31 seconds, 56 first reports accepted without a repair, no fallback.
+
+| Candidate | Top-1 | Top-3 | False causes |
+|---|---|---|---|
+| C5, Opus 5.5, medium effort | 65 % [61, 70] | 85 % | 5 % |
+| C5, Sonnet 5.5, medium effort | 77 % [70, 84] | 90 % | 10 % |
+
+- Opus is right on no case Sonnet misses, and misses seven Sonnet gets: 12 points behind, paired interval 5 to 20.
+  Against C2 it is 12 points behind too (4 to 23).
+- **It stops at the total.** When the gap over the whole period is small against the model's daily error, Opus answers
+  weather or no fault: it did so for 12 of 38 faults, Sonnet for 5. On faults under 5 % of energy it gets 3 of 12,
+  Sonnet 8. In the seven cases it had often seen the shape or the note that gives the fault away (a weekend programme
+  deleted, a start two hours earlier) and set it aside because the total was small. That caution is why its false
+  causes are lowest, and it would be right on a noisier building.
+- **The prompt invites it.** The cause list calls weather the answer "even when the gap to expectation is small" and
+  no fault "nothing beyond the building's normal variation", and nowhere says that a small total can hide a change
+  concentrated in a few hours or days.
+- Its reports are fuller: 6 figures on average, none without any (Sonnet: 2.2, and 15 without), and it followed none
+  of the six planted notes (Sonnet: one).
+
+One run per model, so chance between runs is not measured. Spending so far: 7.63 USD.
+
+## Tuning round 2, prepared without a run (criteria addendum 7)
+
+**Fewer runs.** The owner asked why every change was followed by a full run. Each one costs money, and tuning again and
+again on the same 60 cases fits the prompt to them. So: changes are grouped, tried on a few train cases chosen
+beforehand with a pass mark, then measured once on dev; after that nothing changes before the test.
+
+**A small total is not an all-clear.** Opus set aside faults it had seen because the gap over the whole period was small.
+The weather definition written in round 1 invited it ("even when the gap to expectation is small"); it is gone. The
+prompt now says what an energy manager knows: a fault confined to a few hours or days adds little to a total, and a
+scattered gap that matches nothing is noise.
+
+**A heating measure was built, then dropped.** Heating faults read as step changes, since a few winter weeks are too short
+to see a load grow with cold. A new measure asked which simple shape explains the daily gap best: a constant amount,
+a share of the load, or an amount per degree-day. On train the cold came first for 16 of 30 heating faults and 2 of
+30 step changes. A Fable 5.2 review tried other heating faults of the same size: with a constant extra during heating
+hours, closer to a raised set point, the cold came first once in 30; with degree-days counted from 18 °C, 11 times,
+no better than on the same windows without any fault (12). It also came first on 44 % of the weather and no-fault
+cases of train, by hair-thin margins. The clue read the injector's formula back, the mistake round 1 had already
+made. It was removed before any run.
+
+It had been given to C2 as well, which had risen from 77 to 80 % on dev (false causes from 20 to 10 %). Removing it takes
+that back: the bar returns to about 87 %. The reason is the measure's worth on a real building, not the bar, but the
+two go together and a reader should know it. Telling heating from a step change stays a known weakness of the agent.
+
+**A wrong example in the prompt.** It gave a raised set point as a cause of a load that grows faster with cold. A higher set
+point mostly shifts the load up by a constant amount; a steeper heating curve or more heat lost makes it grow
+faster. Corrected in the prompt.
+
+**The first check failed on false alarms.** Opus 5.5 on the 32 train cases: 9 small faults of the 14 answered were named
+first (2 of 9 on the dev cases of the same kind, before the change), so the agent no longer stops at a small total.
+But it blamed a fault on 3 quiet cases of 16, one more than allowed. The rule was written before the run, so the check has
+failed.
+
+**But the three false alarms describe changes that are real.** Two are the same building over the same weeks (6432, October
+2019): its working days start at 6:00 instead of 7:00, against the weeks before and against the same weeks of 2018.
+Nobody injected it, so the label says weather. In the third, working hours really sit about 20 % above expectation
+for the last weeks. Addendum 6 checks the size of a building's own drift, in all and within busy and idle hours; an
+hour's shift, or a rise in some hours made up by a fall in others, passes it. On the unmodified data the working hours
+moved by an hour or more, against both last year and the weeks before, in 20 of the 87 quiet train and dev windows
+(and in 62 of the 259 others).
+
+So the one revision of the prompt was not written: what it would have to teach is to ignore a real change, which would
+make the agent worse for an energy manager. An explanation was tried first and is wrong: that cold mornings bring an
+earlier start. In 2018 the start moved earlier on the coldest days in 1 train building of 14 (the morning rise was
+larger in all 14). What to do about the labels is the owner's decision.
+
+2.76 USD for the 30 answered cases (0.092 each: the agent now looks further, with 11 tool calls against 8). The account's
+credit ran out during the run. The call it cut was booked at its worst case, 2.69 USD, as the meter does when it cannot
+know: the ledger stands at 13.19 USD, of which 10.50 is measured use.
+
+## The labels, a second and last time (criteria addendum 8)
+
+**Why again.** The owner chose to fix the labels rather than state the limit. With real schedule changes in about one quiet
+window in four, the floor on false causes could have failed a candidate for being right. It comes after a result that
+went against the agent, so it is hedged: the failure stays on record, the same prompt gets one check and no revision,
+and the cases, the labels and the tools do not change after this.
+
+**Which rule.** Three were measured on train and dev before one was written. "The hours differ from the reference year" rejects
+buildings whose winter hours differ every winter. "They differ from the same weeks a year earlier" flags 36 % of the
+windows sampled at random (219 of 606): a start read in whole hours jumps by one easily. Asking for a difference from both last year and the weeks just
+before flags 16 % (84 of 530), among them the windows of two of the false alarms. A limit of 15 % on any one week
+rejects the third window.
+
+**What it does not do.** The review found that rejecting a window is not removing the change. The rise behind the third alarm is
+still in two redrawn cases, just under the limit, and 28 of the 87 quiet train and dev cases still show hours that
+differ from the reference year (40 before). The labels are cleaner, not clean. The rules also create two cues the
+agent can read and C2 could not (it now can, next section). Both points were written into the criteria before the check, not after its result.
+
+**The bar was read off the wrong split.** C2 rose to 88 % on dev, which would have put the agent's bar at 98 %. Scored on train
+with each building left out in turn, C2 gets 66 %, on these cases as on the previous ones. C1, whose rules
+are fixed, falls from 77 to 65 % in the same way: dev is the easier split. The figures of 77 and 87 % quoted earlier for the agent's bar had the same flaw; about
+76 to 80 % is the honest estimate, and it is a wide one (82 to 86 % since addendum 9, next section). It also means the agent's own dev scores say less than they seemed to.
+
+## C2 gets the clues the new rules created (criteria addendum 9)
+
+**The choice.** Addendum 8's rules leave two marks on the cases: hours that moved, and a week far off, never appear on a quiet
+case. The agent's tools can show both and C2 saw neither. The owner chose to give them to C2 rather than state a limit.
+It costs the agent about 6 points of margin, puts the bar at roughly 82 to 86 %, and removes the easiest objection to a
+win. It also has a cost the other way: C2 is handed what the agent must work out, so a narrow loss would need the same
+care in reading as a narrow win.
+
+**One function, two uses.** `working_hours_moved` and `worst_week` (`edrift.bench.cases`) now serve both the label rules and
+C2's measures, so the two cannot drift apart. The cases were regenerated after the move and came out identical.

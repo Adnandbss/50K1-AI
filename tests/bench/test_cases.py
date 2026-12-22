@@ -2,6 +2,7 @@ import hashlib
 import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -20,6 +21,7 @@ from edrift.bench.cases import (
     plan_split,
     split_buildings,
     stable_seed,
+    working_hours_moved,
 )
 from edrift.bench.faults import FAULTS
 from edrift.data.paths import data_dir
@@ -90,12 +92,14 @@ def test_materialize_applies_the_fault_and_hides_the_future() -> None:
     assert ratio.to_numpy() == pytest.approx(1 + case.fault.params["share"])
 
 
-QUIET = Background(gap=0.02, occupied=0.03, unoccupied=-0.04, actual_change=0.15, expected_change=0.12, mismatch=3)
+QUIET = Background(
+    gap=0.02, occupied=0.03, unoccupied=-0.04, actual_change=0.15, expected_change=0.12, mismatch=3, worst_week=0.08
+)
 
 
 def test_a_label_needs_a_quiet_building() -> None:
     assert QUIET.quiet
-    for noisy in ({"gap": -0.06}, {"occupied": 0.11}, {"unoccupied": -0.11}, {"mismatch": 17}):
+    for noisy in ({"gap": -0.06}, {"occupied": 0.11}, {"unoccupied": -0.11}, {"mismatch": 17}, {"worst_week": 0.16}):
         b = replace(QUIET, **noisy)  # type: ignore[arg-type]
         assert not b.quiet
         assert not any(
@@ -126,7 +130,7 @@ def test_the_plan_is_deterministic_and_complete() -> None:
 
 
 def broken_label_rules(cases: list[Case]) -> list[str]:
-    """The cases of one building that do not meet addendum 6 on the unmodified data."""
+    """The cases of one building that do not meet addenda 6 and 8 on the unmodified data."""
     h, broken = host(cases[0].building), []
     for c in cases:
         b = background(h, c.request.period_start, c.request.period_end)
@@ -137,6 +141,7 @@ def broken_label_rules(cases: list[Case]) -> list[str]:
             ok &= max(b.actual_change, b.expected_change) < 0.10
         elif b is not None and c.expected != "meter_fault":
             ok &= abs(c.effect_share) >= max(0.01, abs(b.gap)) - 1e-4
+        ok &= not working_hours_moved(h.workspace(c.request.period_start), c.request.period_start, c.request.period_end)
         if not ok:
             broken.append(c.case_id)
     return broken
@@ -152,3 +157,13 @@ def test_every_case_meets_the_label_rules_on_the_raw_data() -> None:
             by_building.setdefault(c.building, []).append(c)
     with ProcessPoolExecutor(4) as pool:
         assert [x for broken in pool.map(broken_label_rules, by_building.values()) for x in broken] == []
+
+
+@pytest.mark.skipif(not (data_dir() / "drammen").is_dir(), reason="raw datasets not available")
+def test_a_building_whose_working_day_moved_is_seen() -> None:
+    """Building 6432 started an hour earlier in October 2019 than before and than in October 2018: the false alarm
+    that led to addendum 8."""
+    h = host("6432")
+    october, september = date(2019, 10, 7), date(2019, 9, 9)
+    assert working_hours_moved(h.workspace(october), october, date(2019, 11, 3))
+    assert not working_hours_moved(h.workspace(september), september, date(2019, 10, 6))

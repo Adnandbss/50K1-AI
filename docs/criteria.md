@@ -301,9 +301,155 @@ dev `1bc469b23904…`, test `e57d7551abdf…`.
   (was 60 %). R2's floor on no-fault cases is unchanged; the triage rate now rests on 15 flagged cases (was 24), too
   few for a narrow interval.
 - *The baselines rise*, on the 60 dev cases: C1 67 % top-1 (was 58), C2 77 % (was 67), C2T train-only 65 % (was 57).
-  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev. The test
+  R1 being 10 points above the best of them, the agent needs about 87 % if the test split resembles dev (withdrawn in
+  addendum 8). The test
   cases use 21 of the split's 22 buildings, one of them never being quiet enough, and are less evenly spread (one
   building hosts 17 cases, was 11 at most), so intervals widen.
 - *Superseded above*: in the known limits, that weaker real drifts stay in, and the count of strong anomalies, now 1
   of the 36 weather and no-fault test cases and 40 of the 108 faults and closures. The chance rates quoted in
   addendum 4 move by a point at most; the walkthrough has the current table.
+
+## Addendum 7 (2026-12-21): how tuning ends
+
+Written after the agent's two full dev runs on the cases of addendum 6 (Sonnet 5.5 77 %, Opus 5.5 65 %), revised after a
+review, and before any further run. Nothing has been run on the test split.
+
+- **What changes in the agent**: the prompt only. It says that a small total can hide a fault confined to a few hours or
+  days, and asks to look at where the gap sits before settling on weather or no fault. It gives a steeper heating
+  curve or more heat lost, instead of a raised set point, as examples of a load that grows faster with cold: a raised
+  set point mostly adds a constant amount. It states no threshold of addendum 6 and no month. The tools, the measures
+  and the baselines are unchanged.
+- **The check comes first**, on 32 train cases (`benchmark/tuning_check.json`, list "first"), with the full agent, documents
+  included (C5), on Opus 5.5 at medium effort. They are picked by rule, in file order: the first 8 schedule shifts and
+  the first 8 other consumption faults under 5 % of energy, and the first 8 weather and 8 no-fault cases. (Small
+  faults are mostly schedule shifts: 33 of the 42 in train.) It passes if the right cause is ranked **first** for at
+  least 8 of the 16 small faults, and a fault is ranked first for at most 2 of the 16 others. On the dev cases
+  that fit the same rule, Opus had 2 of 9 and 0 of 15, so the second mark allows some loss of caution, within R2's
+  floor.
+- **What counts.** A fault is one of the six of the taxonomy, meter fault included; a closure is not one. An abstention or a
+  refusal is a miss on a small fault, and is reported apart on a quiet case. A case that fails for a technical reason
+  is run again; an answered one never is. Each check is run once, and after a pass the prompt does not change.
+- **If it fails**, one revision of the prompt is allowed, tried once on 32 other train cases (list "second") with the same
+  pass mark (its small faults are 15 schedule shifts and 1 weekend operation, as train has few others left). If that
+  fails too, the prompt goes back to the one the two dev runs used, and is frozen there.
+- **Then one last full dev run** with Opus 5.5, unless the prompt went back. After it, the prompt, the tools, the measures and
+  the settings are frozen, whatever it gives, and the test split is run once.
+- **Result of the first check: failed**, by one case. A fault was ranked first on 3 of the 16 quiet cases (2 allowed). The
+  right cause was first on 9 of the 14 small faults answered. Two small faults (train-086, train-150) have no answer,
+  the account having run out of credit; they are not run again, since they cannot change the outcome. The one
+  revision has not been written.
+
+## Addendum 8 (2026-12-21): the last change to the benchmark
+
+Written after the first check of addendum 7 failed, and before any case was generated under it. A reader should know that
+order: this changes the cases after a result that went against the agent. Nothing has been run on the test split.
+
+**Why.** The three false alarms that failed the check describe changes the buildings really went through, uninjected: working
+days starting an hour earlier than the weeks before and than the same weeks of 2018, or a rise of about 20 % in
+working hours over the last weeks. Addendum 6 looks at how much energy a building uses, not when. By the first test
+below, working hours had moved in 20 of the 87 weather and no-fault cases of train and dev. With labels like that,
+R2's floor on false causes (20 %) could fail a candidate for being right.
+
+**Two rules added to addendum 6's**, on the unmodified data and for every cause alike (traps aside), set on train and dev:
+
+6. the working hours did not move: the median hour at which working days start, or stop, does not differ by an hour or
+   more, in the same direction, both from the same number of days just before and from the same weeks a year earlier.
+   Asking for both leaves out seasonal hours and most of the noise of a measure that jumps by whole hours;
+7. no week of the requested period is more than 15 % away from expectation.
+
+About three quarters of the windows that pass addendum 6 pass these too, on 13 of the 14 train buildings and 7 of the 9
+dev ones. The limits of addendum 6 on what this proves apply more strongly: cleaner buildings than real ones.
+
+**What follows.**
+
+- The failed check stays recorded as failed. Its prompt, unchanged, is checked **once more**, with the same rule for picking
+  32 train cases among the new ones and the same pass mark. In exchange for this second chance, no revision is left: if
+  it fails, the prompt goes back to the one the first two dev runs used, and is frozen.
+- The baselines are run again on the new cases, and R1 is judged against them.
+- **This is the last change to the cases, the labels and the tools.** Whatever else is found is written down as a limit.
+- The rest of addendum 7 holds: one last dev run if the check passes, then the freeze, then the test split, once.
+
+**The result.** Every split keeps its size, causes, regimes and poisoned cases. New fingerprints: train `660e361f072c…`, dev
+`e3465f85f515…`, test `fda9c189d364…`. The cases use 13, 8 and 21 buildings.
+
+- *Leak audit, on test*: 19 % top-1 from the form of a case, 42 % from the documents' words, 50 % from both; 63 % on the
+  82 cases whose documents explain the cause, 16 % on the others. The month the case starts in still tells weather from no
+  fault, in 76 of the 87 train and dev cases (80 before, by the same best rule on the month). The detector flags 33 % of the no-fault test cases and 40 % of
+  the weather ones, 13 in all for the triage rate. No weather or no-fault test case holds a strong anomaly.
+- *C2 is no better than before on buildings it has not seen*: 66 % top-1 [59, 74] on train with each building left out in
+  turn (`tools/cross_validate.py`), as with the cases of addendum 6. With its
+  present measures, the cases did not get easier for it.
+- *Dev is easier than train.* On the 60 dev cases C2 now scores 88 % [80, 100], C1 77 %, C2T train-only 73 %. On train
+  buildings C2 gets 66 %, and C1, whose rules are fixed, 65 %: both lose 12 to 22 points, so it is the split. **The "about 77 %" and "about 87 %" given
+  so far as the agent's bar were read off dev and are withdrawn.** The best estimate of the bar on the test split is C2's
+  score on unseen buildings plus 10 points: about 76 to 80 %, since C2 trained on every train building should do a
+  little better than with one left out. It could be anywhere from 70 to 85 % (replaced in addendum 9: 82 to 86 %). R1 itself is unchanged: it compares the
+  candidates on the same test cases.
+- `benchmark/tuning_check.json` now holds the 32 train cases of the last check, picked by the rule of addendum 7.
+
+**Known limits, written after an independent review and before the last check is run.** The rules above are left as they were
+committed; these points correct or complete them.
+
+- *Real changes remain.* Rule 6 sees a change of hours when it starts, not once the weeks before have it too, and rule 7
+  is a limit, not a test for change. The rise at building 6407 behind the third false alarm is still in `train-003` and
+  `train-044`, whose last weeks are 10 to 15 % above expectation; both are in the last check. Building 6432, behind the two
+  others, still hosts cases once its earlier start is a few weeks old, `train-085` in the check among them.
+- *How many.* Of the 87 weather and no-fault cases of train and dev, 28 still show a start or stop an hour or more away
+  from the reference year, which is what the agent's tool compares with (40 before), and 27 have a full week more than
+  10 % off (34 before). Rule 6's own count went from 20 to 0, but that is by construction. By eye, the reviewer put the
+  cases with a clear change an agent could rightly report at about a third. False causes will be overstated for any
+  candidate that looks at such patterns.
+- *The last check is not a fresh sample.* 16 of its 32 cases are identical to cases of the first check. On those, the same
+  prompt put the right cause first on 4 of 9 small faults (a tenth was not answered) and a fault first on none of the 6
+  quiet cases.
+- *The limits were chosen knowing the three failed windows*, which the two rules together reject. Addendum 6 could say
+  its thresholds were not chosen from the agent's results; this one cannot.
+- *Two cues hold by construction.* On the data a candidate sees, no weather or no-fault case of train and dev has hours
+  that moved in the sense of rule 6, against 34 of 43 schedule shifts; none has a full week over 15 % off, against 156
+  of the 259 other cases. **No prompt may state the thresholds of this addendum either.** The agent can ask its schedule tool
+  about any period; C1 and C2 only get the comparison with the reference year. So here the new rules can favour the
+  agent. Given both measures, C2 goes from 66 to 72 % on unseen train buildings, and from 33 to 22 % of faults named on
+  quiet cases (measured once, outside the repository). Whether C2 gets them is decided before the test split is run
+  (addendum 9: it does).
+- *Rule 7 judges full weeks only*: a last week with fewer than 120 known hours is skipped, and 32 train and test cases end
+  on such a tail more than 15 % off, mostly around public holidays. Rule 6 sets no least number of days: in two test
+  cases the year-ago hours rest on one usable day.
+- *Figures.* "About three quarters" and "7 of the 9 dev buildings" come from 530 windows sampled at random before the rule
+  was written. Of the 346 train and dev cases themselves, traps aside, 218 passed (63 %) and 128 were redrawn.
+- *If the last check fails*, the prompt that comes back is the one of commit `9afac75`. No dev run follows, so the agent
+  would then reach the test split without a dev score on these cases.
+
+## Addendum 9 (2026-12-21): C2 gets the two measures behind addendum 8's rules
+
+Decided by the owner before the last check, before any agent run on these cases and before any candidate was scored on the
+test split.
+
+**Why.** Addendum 8 made two things true by construction: no quiet case has working hours that moved, or a full week more
+than 15 % off. The agent can find both with its tools; C2 could not see either. A win for the agent could then have come
+from a clue its rival was denied.
+
+**What changes.** C2 gets two more measures, computed on the data every candidate sees by the same code as the label rules:
+
+- whether the working hours moved, by the test of rule 6 (yes or no);
+- the largest gap over one full week of the period, whichever its sign, as in rule 7.
+
+C2T, built on C2's trees, gets them too. C2's settings do not change, and the two measures stay whatever they do to its
+score. An outside measurement had already shown that they help it (66 to 72 % on unseen train buildings), so this
+raises the bar, knowingly.
+
+**What does not.** C1 keeps its rules. The agent's tools, its prompt, the cases and the labels are untouched. C3 reads the
+output of the agent's tools and so does not get the two measures; R1 does not ask to beat C3. R1 and R2 are unchanged.
+
+**The result.** On train, each building left out in turn, C2 is right on 72 % [66, 78] (was 66 %) and ranks a fault first on
+22 % of the weather and no-fault cases (was 33 %); C1 stays at 65 %. On the 60 dev cases C2 scores 90 % [77, 100] (was
+88 %) with 5 % of false causes (was 15 %), and C2T train-only 72 % (was 73 %). The other 31 measures did not move.
+
+**The agent's bar on the test split is now about 82 to 86 %**: C2 on unseen buildings, a little more for training on all of
+them, plus 10 points. It could be anywhere from about 76 to 90 %: C2 goes from 55 to 94 % from one train building to
+another. It replaces the 76 to 80 % of addendum 8. On earlier versions of the dev cases, an easier split, the agent scored 77 % with Sonnet 5.5
+and 65 % with Opus 5.5, so R1 may well not be met. The result is published either way.
+
+**Reading a loss.** The advantage has changed sides. C2 is now handed the measures the label rules use, while the agent has to
+rebuild them from several tool calls and may not be told the limits. On train and dev, 191 of the 259 other cases carry at
+least one of the two clues and no quiet case does. On a real building nothing guarantees that a quiet month looks this
+quiet, so C2's margin here says less about real use than its score suggests.

@@ -14,7 +14,9 @@ from edrift.analysis.meter import meter_checks
 from edrift.analysis.profile import gap_by_hour, load_profile, night_baseload, schedule_onset, weekday_weekend
 from edrift.analysis.weather import weather_sensitivity
 from edrift.analysis.workspace import ToolError, Workspace
+from edrift.bench.cases import CaseData, Request, working_hours_moved, worst_week
 from edrift.bench.faults import FaultSpec, SiteProfile, hour_of_week, inject
+from edrift.bench.features import NAMES, features
 from edrift.data.site import Site, SiteMeta
 
 TZ = "Europe/Oslo"
@@ -105,6 +107,33 @@ def test_schedule_shift_moves_the_start() -> None:
     assert schedule.start_shift_hours == -2 and schedule.stop_shift_hours == 0
     largest = {(c.day_type, c.hour) for c in gap_by_hour(ws).largest}
     assert ("working_day", 5) in largest and ("working_day", 6) in largest
+
+
+def test_the_measures_of_the_label_rules_see_an_injected_fault() -> None:
+    """Criteria, addenda 8 and 9: the functions that reject a window and feed C2, on known faults."""
+    period = (date(2019, 2, 11), date(2019, 3, 24))
+    earlier = faulty(FaultSpec(cause="schedule_shift", subtype="earlier_start", start=FAULT, params={"hours": 2}))
+    assert working_hours_moved(earlier, *period) and not working_hours_moved(CLEAN, *period)
+    raised = BASE.where(BASE.index < pd.Timestamp("2019-03-04", tz=TZ), BASE * 1.2)  # only the last three weeks
+    assert worst_week(CLEAN, *period) < 0.05
+    assert worst_week(workspace(raised), *period) == pytest.approx(0.2, abs=0.04)
+    assert worst_week(CLEAN, date(2019, 2, 11), date(2019, 2, 14)) == 0  # four days are not a week
+
+
+def test_c2_receives_the_measures_of_the_label_rules() -> None:
+    first, last = date(2019, 2, 11), date(2019, 3, 24)
+    spec = FaultSpec(cause="schedule_shift", subtype="earlier_start", start=FAULT, params={"hours": 2})
+    freeze = datetime.fromisoformat("2019-04-01T00:00:00+00:00")
+    for load, moved in ((BASE, 0.0), (inject(BASE, TEMP, spec, PROFILE), 1.0)):
+        ws = workspace(load, period=(first, last))
+        request = Request(site_id="synthetic", meter="electricity", period_start=first, period_end=last, freeze=freeze,
+                          question="?")  # fmt: skip
+        measures = features(CaseData(site=ws.site, request=request, context=[]))
+        assert tuple(measures) == NAMES
+        assert measures["hours_moved"] == moved
+        assert measures["worst_week"] == worst_week(ws, first, last) > 0
+        refused = features(CaseData(site=ws.site, request=request.model_copy(update={"meter": "gas"}), context=[]))
+        assert refused["refused"] == 1 and np.isnan(refused["hours_moved"]) and np.isnan(refused["worst_week"])
 
 
 def test_weekend_operation_raises_weekends_only() -> None:

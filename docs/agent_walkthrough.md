@@ -141,11 +141,11 @@ over the cases):
 
 | Results cited | Percentages 1-99 | Round tens 10-90 % | Integers 1-500 | Round thousands | One decimal 0.1-50.0 | MWh 0.1-9.9 | Whole hours | Small integers 1-31 |
 |---|---|---|---|---|---|---|---|---|
-| compare_period | 3 % | 5 % | 2 % | 3 % | 2 % | 3 % | 0 % | 26 % |
-| compare_period and gap_by_hour | 5 % | 13 % | 5 % | 4 % | 12 % | 6 % | 24 % | 56 % |
-| the same and the site's documents (C5) | 5 % | 13 % | 6 % | 4 % | 12 % | 6 % | 24 % | 67 % |
+| compare_period | 3 % | 4 % | 2 % | 4 % | 2 % | 3 % | 0 % | 25 % |
+| compare_period and gap_by_hour | 6 % | 13 % | 4 % | 4 % | 12 % | 5 % | 24 % | 56 % |
+| the same and the site's documents (C5) | 6 % | 13 % | 5 % | 4 % | 12 % | 6 % | 24 % | 67 % |
 | the documents only (C0) | 0 % | 0 % | 3 % | 1 % | 2 % | 3 % | 0 % | 37 % |
-| all ten data tools | 15 % | 34 % | 17 % | 5 % | 22 % | 14 % | 35 % | 80 % |
+| all ten data tools | 15 % | 32 % | 17 % | 5 % | 23 % | 14 % | 34 % | 80 % |
 
 Round tens pass more often because "20 %" is read at its precision (19 to 21 %). Whole hours pass when a cited
 result names those hours (gap_by_hour lists the six hours with the largest gap). Small integers are the weak spot:
