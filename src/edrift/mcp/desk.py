@@ -94,7 +94,21 @@ CHECK_REPORT = ToolSpec(
         "required": ["investigation", *REPORT_SCHEMA["required"]],
     },
 )
-HOW_TO_REPORT = f"{prompts.CAUSES}\n\n{prompts.REPORTING.replace(SUBMIT, CHECK)}\n\n{prompts.DOCUMENTS}".replace(
+EXPECTED = (
+    "To say how much a load or an energy use rose, or what it should come back to, compare with the expected figures: "
+    "they are for this period, its weather included when the file has a temperature. The reference ones, "
+    "change_vs_reference included, are averages over the whole reference period, so part of the difference can be the "
+    "season."
+)
+"""the agent's tools return both; a first trial in Claude Code quoted the reference one, 71 % where 44 % was the rise"""
+WITH_BOTH = ("night_baseload", "weekday_weekend")
+HOW_TO_REPORT = f"""{prompts.CAUSES}
+
+{prompts.REPORTING.replace(SUBMIT, CHECK)}
+
+{EXPECTED}
+
+{prompts.DOCUMENTS}""".replace(
     f"Deliver your findings by calling {CHECK}, alone, once you are done; it ends the investigation.",
     f"Once you are done, call {CHECK} with your findings; when it accepts them, give them to the user in plain words.",
 )
@@ -104,7 +118,8 @@ def _on_investigation(spec: ToolSpec) -> ToolSpec:
     """An analysis tool as the server offers it: the investigation first, and only what has no default required."""
     properties = {"investigation": INVESTIGATION, **spec.input_schema["properties"]}
     required = ["investigation", *(["query"] if "query" in properties else [])]
-    return ToolSpec(spec.name, spec.description, {**schema(properties), "required": required})
+    description = f"{spec.description} {EXPECTED}" if spec.name in WITH_BOTH else spec.description
+    return ToolSpec(spec.name, description, {**schema(properties), "required": required})
 
 
 TOOLS: tuple[ToolSpec, ...] = (LOAD_FILE, *(_on_investigation(s) for s in SPECS), CHECK_REPORT)
