@@ -70,8 +70,8 @@ compare the agent with strong baselines that use no language model, publish what
 
 **Status:** phases 0 to 3 of 7 done, plus raw-file ingestion and the MCP server from phase 5. The agent runs, its tuning is over and it
 is frozen. It is right on 88 % of the dev cases, level with the best baseline run so far, for about 0.08 USD and 35
-seconds a case. Nothing has been run on the test split, which decides. Next: the final run (4), a
-demo page (5), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
+seconds a case. Nothing has been run on the test split, which decides. A demo page that replays five investigations is in
+`demo/`. Next: the final run (4), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
 is tested.
 
 ## How this was built
@@ -95,7 +95,10 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 | `edrift.mcp` | The twelve tools, file loading and the report check as an MCP server, for Claude Desktop, Claude Code or any MCP client | a real MCP client, in process and over stdio |
 | `edrift.bench` | Fault injection, context logs, cases and splits, scoring with building-cluster intervals, kinds of failure, a judge of explanations measured against the owner, cost cap, baselines C1, C2, C2T, model candidates C0, C3, C4, C5 | synthetic signals; frozen case files |
 
-306 tests, ruff and pyright (with pandas-stubs) on every push.
+317 tests, ruff and pyright (with pandas-stubs) on every push.
+
+The **demo page** (`demo/`, design in `docs/demo.md`) replays five recorded investigations on a year of real readings, one of them
+wrong, and lets the visitor try the figure rule. It calls no model. React, TypeScript, WebGL 2 without a library.
 
 ## Domain notes
 
@@ -115,10 +118,11 @@ uv sync
 uv run pytest
 ```
 
-Raw data are not in the repository. Download them, then point `EDRIFT_DATA_DIR` at a folder holding
+Raw data are not in the repository, apart from the year of readings behind each of the five cases of the demo page
+(`demo/src/data/README.md`). Download them, then point `EDRIFT_DATA_DIR` at a folder holding
 `drammen/building_<id>.txt` and `acier/Steel_industry_data.csv`:
 
-- COFACTOR Drammen, 45 public buildings, hourly 2018-2022: [doi:10.5281/zenodo.14752397](https://doi.org/10.5281/zenodo.14752397), CC BY 4.0
+- COFACTOR Drammen dataset (S. K. Lien, H. T. Walnum, Å. L. Sørensen, SINTEF), 45 public buildings, hourly 2018-2022: [doi:10.5281/zenodo.14752397](https://doi.org/10.5281/zenodo.14752397), CC BY 4.0
 - UCI Steel Industry Energy Consumption, 15-minute 2018: [UCI dataset 851](https://archive.ics.uci.edu/dataset/851), CC BY 4.0
 
 Then `uv run python tools/make_features.py` and `uv run python tools/run_baselines.py` reproduce the dev table.

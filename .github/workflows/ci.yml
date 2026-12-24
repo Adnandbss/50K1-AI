@@ -18,3 +18,19 @@ jobs:
       - run: uv run pyright
       # parity with v1 runs here from tests/fixtures; tests that need the raw hourly datasets are skipped
       - run: uv run pytest
+
+  demo:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: demo/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build

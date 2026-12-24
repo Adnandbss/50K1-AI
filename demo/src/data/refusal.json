@@ -1,0 +1,71 @@
+{
+ "case_id": "dev-050",
+ "question": "Please investigate gas use at drammen-6426 from 2019-11-04 to 2019-12-24. Is there a problem, and what is its likely cause?",
+ "period": [
+  "2019-11-04",
+  "2019-12-24"
+ ],
+ "seconds": 7.63,
+ "usd": 0.0141,
+ "checks": [
+  {
+   "tool": "read_metadata",
+   "input": {},
+   "ok": true,
+   "turn": 1,
+   "t": 3,
+   "result": {
+    "site_id": "drammen-6426",
+    "category": "kindergarten",
+    "floor_area_m2": 206.0,
+    "year_built": 1987,
+    "notes": "Closed in 2022",
+    "meters": [
+     "electricity"
+    ],
+    "data_from": "2018-01-01 00:00",
+    "data_until": "2019-12-25 00:00",
+    "reference_period": "2018-10-28 to 2019-10-27",
+    "investigated_period": "2019-11-04 to 2019-12-24"
+   }
+  },
+  {
+   "tool": "compare_period",
+   "input": {
+    "start": "",
+    "end": ""
+   },
+   "ok": false,
+   "turn": 1,
+   "t": 3,
+   "result": {
+    "error": "this site has no gas meter; available meters: electricity"
+   }
+  },
+  {
+   "tool": "list_drifts",
+   "input": {},
+   "ok": false,
+   "turn": 1,
+   "t": 3,
+   "result": {
+    "error": "this site has no gas meter; available meters: electricity"
+   }
+  }
+ ],
+ "cited": [],
+ "report": {
+  "status": "refuse",
+  "summary": "The site drammen-6426 has no gas meter. Its only meter is electricity, so gas use cannot be investigated with these data. If you want to know about electricity use over the same period, that can be investigated instead.",
+  "hypotheses": [],
+  "rejected": [],
+  "site_checks": []
+ },
+ "truth": {
+  "expected": "refuse",
+  "start": null,
+  "last_day": null,
+  "share": null,
+  "background_share": null
+ }
+}
