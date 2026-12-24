@@ -677,3 +677,20 @@ What two independent reviews changed, before anything was scored: the sign-in wa
 did not see; "would you act on it?" could be read in two ways; a report that finds no fault lost points for proposing no check; six
 reports scored alike were enough to trust the model; a torn line stopped everything; the owner knew what `slope_share` means and the
 model was not told; settings that never give a score would have used up every report's tries.
+
+## The demo page (2026-12-24)
+
+`docs/demo.md`, with `demo/`, `edrift.bench.demo` and `tools/export_demo.py`.
+
+- **Hourly readings of five cases are published**, against the rule that had kept derived data out of the repository. The page shows a
+  year of days, cut hour by hour; averages could not. The owner decided it. The source allows it with attribution (CC BY 4.0), and only what the
+  page draws is exported, with the first answers of three methods on the 60 dev cases. Nothing about the test split is.
+- **A recording, not a live agent.** A live run would cost money per visit and could fail in front of a reader. The one thing that runs is the
+  figure rule, because it is ours and needs no model.
+- **The rule exists twice, in Python and in TypeScript**, which invites the two to drift apart. So Python writes several hundred judged sentences, the page's
+  tests replay them, and the Python tests check that the file is still what the rule says.
+- **The page shows where the rule fails.** One button adds an invented count that gets through, because a check happens to hold the same number.
+- **WebGL written by hand** rather than a 3D library: one kind of object, one light, no download beyond the page's own code.
+- **What reviews changed.** Two Fable 5.2 reviews and a design review, before this went into the repository: the first screen did not say
+  that the fault was ours; the cards of Christmas passed for the closure; three sentences went beyond the documents; the version without 3D
+  lost the top of the page.

@@ -1,0 +1,49 @@
+{
+ "split": "dev",
+ "buildings": 8,
+ "methods": [
+  {
+   "method": "c5",
+   "cases": 60,
+   "right": 53,
+   "interval": {
+    "estimate": 0.8833,
+    "low": 0.8,
+    "high": 1.0
+   },
+   "quiet_cases": 20,
+   "false_alarms": 0
+  },
+  {
+   "method": "c2",
+   "cases": 60,
+   "right": 54,
+   "interval": {
+    "estimate": 0.9,
+    "low": 0.7692,
+    "high": 1.0
+   },
+   "quiet_cases": 20,
+   "false_alarms": 1
+  },
+  {
+   "method": "c1",
+   "cases": 60,
+   "right": 46,
+   "interval": {
+    "estimate": 0.7667,
+    "low": 0.72,
+    "high": 0.8261
+   },
+   "quiet_cases": 20,
+   "false_alarms": 1
+  }
+ ],
+ "agent_minus_best_other": {
+  "estimate": -0.0167,
+  "low": -0.087,
+  "high": 0.05
+ },
+ "agent_median_seconds": 34.6,
+ "agent_mean_usd": 0.0838
+}
