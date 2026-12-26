@@ -694,3 +694,5 @@ model was not told; settings that never give a score would have used up every re
 - **What reviews changed.** Two Fable 5.2 reviews and a design review, before this went into the repository: the first screen did not say
   that the fault was ours; the cards of Christmas passed for the closure; three sentences went beyond the documents; the version without 3D
   lost the top of the page.
+- **The page names its author**, at the top and at the end, with a link to the portfolio and no e-mail address. It says "a project by", not
+  "built by": the README explains that the code was written with Claude Code.
