@@ -12,6 +12,7 @@ const CHECKS: [string, string][] = [
   ["read_context", "The notes people wrote"],
   ["search_context", "A word in those notes"],
 ];
+const MCP = "https://github.com/Adnandbss/50K1-AI#use-it-on-your-own-file-mcp-server";
 /** Checked against benchmark/cases by the tests. */
 export const METHOD_FACTS = {
   groups: [
@@ -105,6 +106,23 @@ export function Method() {
           <div>
             <p>
               About 35 seconds and 8 cents a case. Machine learning costs almost nothing, which is why being level is not enough.
+            </p>
+          </div>
+        </div>
+        <div>
+          <h3>Your own meter</h3>
+          <div>
+            <p>
+              The same twelve checks run on a file of yours, inside Claude Code or another app that accepts MCP servers (MCP is a
+              shared way to give an AI outside tools). Ask why the use went up. The app’s AI picks the checks. Our code reads the
+              CSV or Excel file, lists what it had to assume, does the arithmetic, and can check the figures of the report.
+            </p>
+            <p>
+              The scores on this page do not carry over, because the app’s AI leads there, not our agent. The file stays on your
+              computer, but the results of the checks and the text of your notes go to that AI.
+            </p>
+            <p className="go">
+              <a href={MCP}>Set it up, with an example file</a>
             </p>
           </div>
         </div>

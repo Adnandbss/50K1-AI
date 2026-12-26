@@ -696,3 +696,5 @@ model was not told; settings that never give a score would have used up every re
   lost the top of the page.
 - **The page names its author**, at the top and at the end, with a link to the portfolio and no e-mail address. It says "a project by", not
   "built by": the README explains that the code was written with Claude Code.
+- **The page says the checks can run on another meter** (the MCP server), because a recording alone hides that this is a tool. It says in the
+  same place that the scores do not carry over and what leaves the computer.

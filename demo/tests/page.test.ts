@@ -34,6 +34,19 @@ it("says whose project it is, at the top and at the end", () => {
   expect(page.match(/href="https:\/\/adnandbss\.github\.io\/"/g)).toHaveLength(2);
 });
 
+it("says how to use the checks on another meter, and links to a heading the README has", () => {
+  expect(text).toContain("another app that accepts MCP servers");
+  const anchor = page.match(/50K1-AI#([\w-]+)"/)![1];
+  const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+  const headings = [...readme.matchAll(/^## (.+)$/gm)].map((m) =>
+    m[1]!
+      .toLowerCase()
+      .replace(/[^\w -]/g, "")
+      .replaceAll(" ", "-"),
+  );
+  expect(headings).toContain(anchor);
+});
+
 it("calls the agent level with machine learning only while the interval says so", () => {
   expect(results.agent_minus_best_other.low).toBeLessThan(0);
   expect(results.agent_minus_best_other.high).toBeGreaterThan(0);
