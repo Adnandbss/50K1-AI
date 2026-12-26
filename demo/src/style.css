@@ -538,6 +538,11 @@ textarea {
 .rows p {
   max-width: 42rem;
 }
+.go a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .split {
   display: flex;
   gap: 4px;
