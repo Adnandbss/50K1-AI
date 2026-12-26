@@ -3,6 +3,9 @@
 **A pre-registered benchmark, and the LLM agent being built against it, for one question: when a building's energy
 use drifts, can an agent find out why better than rules and classic machine learning?**
 
+**[See the demo: 50k1-ai.vercel.app](https://50k1-ai.vercel.app)** Five recorded investigations on real meter readings, one of them
+wrong.
+
 *50K1 reads as ISO 50001, the energy-management standard whose daily question this answers.*
 
 ## The problem
@@ -70,8 +73,8 @@ compare the agent with strong baselines that use no language model, publish what
 
 **Status:** phases 0 to 3 of 7 done, plus raw-file ingestion and the MCP server from phase 5. The agent runs, its tuning is over and it
 is frozen. It is right on 88 % of the dev cases, level with the best baseline run so far, for about 0.08 USD and 35
-seconds a case. Nothing has been run on the test split, which decides. A demo page that replays five investigations is in
-`demo/`. Next: the final run (4), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
+seconds a case. Nothing has been run on the test split, which decides. A [demo page](https://50k1-ai.vercel.app)
+replays five investigations. Next: the final run (4), the write-up (6), and a test with practising energy managers (7). Nothing here is claimed beyond what
 is tested.
 
 ## How this was built
@@ -97,7 +100,7 @@ found, including the benchmark leaks, and how it was fixed is recorded in `docs/
 
 317 tests, ruff and pyright (with pandas-stubs) on every push.
 
-The **demo page** (`demo/`, design in `docs/demo.md`) replays five recorded investigations on a year of real readings, one of them
+The **[demo page](https://50k1-ai.vercel.app)** (code in `demo/`, design in `docs/demo.md`) replays five recorded investigations on a year of real readings, one of them
 wrong, and lets the visitor try the figure rule. It calls no model. React, TypeScript, WebGL 2 without a library.
 
 ## Domain notes
