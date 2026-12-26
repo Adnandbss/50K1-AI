@@ -50,6 +50,9 @@ header a {
   font: 800 1.75rem/1 var(--h);
   text-decoration: none;
 }
+.by {
+  margin: 0 auto 0 20px;
+}
 .brand svg {
   width: 26px;
   height: 26px;
@@ -620,6 +623,9 @@ footer p:last-child a {
   align-items: center;
   min-height: 44px;
 }
+footer .author {
+  font: 800 1.75rem/1.2 var(--h);
+}
 header nav span {
   white-space: pre;
 }
@@ -733,6 +739,13 @@ header nav {
   }
   header nav a span {
     display: none;
+  }
+  .by {
+    position: absolute;
+    top: 37px;
+    left: var(--pad);
+    margin: 0;
+    font-size: 0.8125rem;
   }
   header nav {
     font-size: 1rem;

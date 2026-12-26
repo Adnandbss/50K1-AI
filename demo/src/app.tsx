@@ -6,6 +6,7 @@ import { MARK } from "./parts";
 import { Rule } from "./rule-view";
 import { Story } from "./story";
 const CODE = "https://github.com/Adnandbss/50K1-AI";
+const PORTFOLIO = "https://adnandbss.github.io/";
 export function App({ plain }: { plain?: ReactNode }) {
   const css = {
     "--bg": L.bg,
@@ -25,6 +26,9 @@ export function App({ plain }: { plain?: ReactNode }) {
           </svg>
           50K1 AI
         </a>
+        <a className="by" href={PORTFOLIO}>
+          by Adnan Ahali
+        </a>
         <nav aria-label="Page">
           <a href="#cases">Cases</a>
           <a href="#rule">Figure rule</a>
@@ -41,6 +45,9 @@ export function App({ plain }: { plain?: ReactNode }) {
         <Method />
       </main>
       <footer>
+        <p className="author">
+          A project by <a href={PORTFOLIO}>Adnan Ahali</a>
+        </p>
         <p>
           50K1 reads as ISO 50001, the standard for managing energy. The five investigations were recorded; no AI runs on this
           page. Only the figure rule runs here, in your browser.

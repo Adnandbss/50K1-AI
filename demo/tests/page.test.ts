@@ -29,6 +29,11 @@ it("tells the story without JavaScript", () => {
     expect(text).toContain(x);
 });
 
+it("says whose project it is, at the top and at the end", () => {
+  expect(text.match(/by Adnan Ahali/g)).toHaveLength(2);
+  expect(page.match(/href="https:\/\/adnandbss\.github\.io\/"/g)).toHaveLength(2);
+});
+
 it("calls the agent level with machine learning only while the interval says so", () => {
   expect(results.agent_minus_best_other.low).toBeLessThan(0);
   expect(results.agent_minus_best_other.high).toBeGreaterThan(0);
